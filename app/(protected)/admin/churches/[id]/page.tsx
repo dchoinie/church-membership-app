@@ -62,6 +62,7 @@ function ChurchAppLink({ subdomain }: { subdomain: string }) {
   );
 }
 import { apiFetch } from "@/lib/api-client";
+import { AttendanceHistoryImport } from "@/components/admin/attendance-history-import";
 import { useParams, useRouter } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
@@ -350,6 +351,19 @@ export default function ChurchDetailPage() {
             </a>
           )}
           <ViewAsChurchLink churchId={church.id} subdomain={church.subdomain} />
+        </CardContent>
+      </Card>
+
+      {/* Data Import */}
+      <Card>
+        <CardHeader>
+          <CardTitle>Data Import</CardTitle>
+          <p className="text-sm text-muted-foreground">
+            Bring in records the church kept before using the app
+          </p>
+        </CardHeader>
+        <CardContent className="space-y-2">
+          <AttendanceHistoryImport churchId={church.id} churchName={church.name} />
         </CardContent>
       </Card>
 

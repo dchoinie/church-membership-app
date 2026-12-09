@@ -1,0 +1,386 @@
+"use client";
+
+import { useMemo, useState } from "react";
+import { Loader2, UploadIcon } from "lucide-react";
+
+import { Button } from "@/components/ui/button";
+import { Badge } from "@/components/ui/badge";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Checkbox } from "@/components/ui/checkbox";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "@/components/ui/dialog";
+import { apiFetch } from "@/lib/api-client";
+import { openXlsx } from "@/lib/xlsx-reader";
+import { parseAttendanceWorkbook, type ParsedAttendanceHistory, type MatchStatus } from "@/lib/attendance-history-import";
+
+interface PreviewResponse {
+  church: { id: string; name: string; subdomain: string };
+  members: Array<{ id: string; label: string }>;
+  matches: Array<{ name: string; status: MatchStatus; memberId: string | null; candidateIds: string[] }>;
+  existingServiceDates: number;
+}
+
+interface ReviewRow {
+  key: string;
+  name: string;
+  dates: string[];
+  status: MatchStatus;
+  candidateIds: string[];
+  /** Selected member, or "" to skip */
+  memberId: string;
+}
+
+interface ImportResult {
+  servicesCreated: number;
+  recordsCreated: number;
+  recordsAlreadyPresent: number;
+  membersImported: number;
+}
+
+const SKIP = "";
+
+/**
+ * Super-admin: import a church's past attendance from their own yearly spreadsheet
+ * (one sheet per year, "Last, First" names, month headings followed by day numbers).
+ * The file is read here in the browser; only names, and then the approved dates, are sent.
+ */
+export function AttendanceHistoryImport({ churchId, churchName }: { churchId: string; churchName: string }) {
+  const [open, setOpen] = useState(false);
+  const [step, setStep] = useState<"choose" | "review" | "done">("choose");
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [parsed, setParsed] = useState<ParsedAttendanceHistory | null>(null);
+  const [preview, setPreview] = useState<PreviewResponse | null>(null);
+  const [rows, setRows] = useState<ReviewRow[]>([]);
+  const [onlyNeedsReview, setOnlyNeedsReview] = useState(true);
+  const [result, setResult] = useState<ImportResult | null>(null);
+
+  const reset = () => {
+    setStep("choose");
+    setBusy(null);
+    setError(null);
+    setParsed(null);
+    setPreview(null);
+    setRows([]);
+    setResult(null);
+    setOnlyNeedsReview(true);
+  };
+
+  const onFile = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    try {
+      setBusy("Reading the spreadsheet...");
+      const history = await parseAttendanceWorkbook(await openXlsx(await file.arrayBuffer()));
+      if (history.people.length === 0) throw new Error("No names with attendance were found in this file");
+      setParsed(history);
+
+      setBusy("Matching names to members...");
+      // People with no attendance marked have nothing to import
+      const withAttendance = history.people.filter((p) => p.dates.length > 0);
+      const response = await apiFetch(`/api/admin/churches/${churchId}/import-attendance-history`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "preview",
+          names: withAttendance.map((p) => p.name),
+          serviceDates: history.serviceDates,
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Failed to match names");
+      const previewData = data as PreviewResponse;
+      setPreview(previewData);
+
+      setRows(
+        withAttendance.map((person, index) => {
+          const match = previewData.matches[index];
+          return {
+            key: person.key,
+            name: person.name,
+            dates: person.dates,
+            status: match.status,
+            candidateIds: match.candidateIds,
+            memberId: match.memberId ?? SKIP,
+          };
+        }),
+      );
+      setStep("review");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Couldn't read the spreadsheet");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const memberLabels = useMemo(
+    () => new Map((preview?.members ?? []).map((m) => [m.id, m.label])),
+    [preview],
+  );
+
+  // Members chosen for more than one sheet name (allowed, e.g. a name spelled two ways)
+  const duplicateMemberIds = useMemo(() => {
+    const counts = new Map<string, number>();
+    rows.forEach((r) => r.memberId && counts.set(r.memberId, (counts.get(r.memberId) ?? 0) + 1));
+    return new Set(Array.from(counts).filter(([, n]) => n > 1).map(([id]) => id));
+  }, [rows]);
+
+  const summary = useMemo(() => {
+    const included = rows.filter((r) => r.memberId);
+    const dates = new Set(included.flatMap((r) => r.dates));
+    return {
+      matched: rows.filter((r) => r.status === "matched").length,
+      suggested: rows.filter((r) => r.status === "suggested").length,
+      unmatched: rows.filter((r) => r.status === "unmatched").length,
+      included: included.length,
+      skipped: rows.length - included.length,
+      records: included.reduce((n, r) => n + r.dates.length, 0),
+      dates: dates.size,
+    };
+  }, [rows]);
+
+  const visibleRows = onlyNeedsReview ? rows.filter((r) => r.status !== "matched" || duplicateMemberIds.has(r.memberId)) : rows;
+
+  const setMember = (key: string, memberId: string) =>
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, memberId } : r)));
+
+  const onImport = async () => {
+    setError(null);
+    setBusy("Importing...");
+    try {
+      // One entry per member, combining sheet names mapped to the same person
+      const byMember = new Map<string, Set<string>>();
+      rows.forEach((r) => {
+        if (!r.memberId) return;
+        const dates = byMember.get(r.memberId) ?? new Set<string>();
+        r.dates.forEach((d) => dates.add(d));
+        byMember.set(r.memberId, dates);
+      });
+
+      const response = await apiFetch(`/api/admin/churches/${churchId}/import-attendance-history`, {
+        method: "POST",
+        body: JSON.stringify({
+          mode: "commit",
+          people: Array.from(byMember, ([memberId, dates]) => ({ memberId, dates: Array.from(dates) })),
+        }),
+      });
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Import failed");
+      setResult(data as ImportResult);
+      setStep("done");
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Import failed");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const firstDate = parsed?.serviceDates[0];
+  const lastDate = parsed?.serviceDates[parsed.serviceDates.length - 1];
+
+  return (
+    <>
+      <Button variant="outline" className="w-full justify-start cursor-pointer" onClick={() => { reset(); setOpen(true); }}>
+        <UploadIcon className="mr-2 h-4 w-4" />
+        Import Attendance History
+      </Button>
+
+      <Dialog open={open} onOpenChange={(value) => { if (!busy) setOpen(value); }}>
+        <DialogContent className="max-w-[95vw] sm:max-w-[95vw] lg:max-w-5xl max-h-[90vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle>Import Attendance History: {churchName}</DialogTitle>
+            <DialogDescription>
+              From the church&apos;s own yearly spreadsheet: one sheet per year, names as &quot;Last, First&quot;, month
+              headings followed by service days, and a 1 for each service attended.
+            </DialogDescription>
+          </DialogHeader>
+
+          {error && (
+            <Alert variant="destructive">
+              <AlertDescription>{error}</AlertDescription>
+            </Alert>
+          )}
+
+          {step === "choose" && (
+            <div className="space-y-2">
+              <Label htmlFor="attendance-history-file">Spreadsheet (.xlsx)</Label>
+              <Input
+                id="attendance-history-file"
+                type="file"
+                accept=".xlsx"
+                disabled={!!busy}
+                onChange={(e) => onFile(e.target.files?.[0])}
+              />
+              {busy && (
+                <p className="text-sm text-muted-foreground flex items-center gap-2">
+                  <Loader2 className="h-4 w-4 animate-spin" /> {busy}
+                </p>
+              )}
+              <p className="text-xs text-muted-foreground">
+                The file is read in this browser. Nothing is saved until you review the matches and click Import.
+              </p>
+            </div>
+          )}
+
+          {step === "review" && parsed && preview && (
+            <div className="flex flex-col gap-3 min-h-0 flex-1">
+              <div className="text-sm space-y-1">
+                <p>
+                  Years {parsed.years[0]}–{parsed.years[parsed.years.length - 1]} · {parsed.serviceDates.length} service
+                  dates ({firstDate} to {lastDate}), {preview.existingServiceDates} of which already exist in the app.
+                </p>
+                <p>
+                  {rows.length} names with attendance: <Badge variant="secondary">{summary.matched} matched</Badge>{" "}
+                  <Badge variant="outline">{summary.suggested} suggested</Badge>{" "}
+                  <Badge variant="destructive">{summary.unmatched} not matched</Badge>
+                </p>
+                {parsed.warnings.length > 0 && (
+                  <details className="text-xs text-muted-foreground">
+                    <summary className="cursor-pointer">{parsed.warnings.length} notes about the spreadsheet</summary>
+                    <ul className="list-disc pl-5 mt-1">
+                      {parsed.warnings.map((w, i) => (
+                        <li key={i}>{w}</li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <Checkbox
+                  id="only-needs-review"
+                  checked={onlyNeedsReview}
+                  onCheckedChange={(checked) => setOnlyNeedsReview(checked === true)}
+                />
+                <Label htmlFor="only-needs-review" className="font-normal cursor-pointer">
+                  Show only names that need review ({rows.length - summary.matched})
+                </Label>
+              </div>
+
+              <div className="overflow-auto flex-1 min-h-0 border rounded-md">
+                <table className="w-full text-sm">
+                  <thead className="sticky top-0 bg-muted">
+                    <tr>
+                      <th className="text-left px-2 py-1">Name in spreadsheet</th>
+                      <th className="text-right px-2 py-1">Services</th>
+                      <th className="text-left px-2 py-1">Years</th>
+                      <th className="text-left px-2 py-1">Status</th>
+                      <th className="text-left px-2 py-1">Member</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {visibleRows.map((row) => {
+                      // Candidates first, then everyone else
+                      const candidateSet = new Set(row.candidateIds);
+                      return (
+                        <tr key={row.key} className="border-t">
+                          <td className="px-2 py-1">{row.name}</td>
+                          <td className="px-2 py-1 text-right tabular-nums">{row.dates.length}</td>
+                          <td className="px-2 py-1 whitespace-nowrap">
+                            {row.dates[0].slice(0, 4)}–{row.dates[row.dates.length - 1].slice(0, 4)}
+                          </td>
+                          <td className="px-2 py-1">
+                            {row.status === "matched" ? (
+                              <Badge variant="secondary">Matched</Badge>
+                            ) : row.status === "suggested" ? (
+                              <Badge variant="outline">Suggested</Badge>
+                            ) : (
+                              <Badge variant="destructive">Not matched</Badge>
+                            )}
+                            {row.memberId && duplicateMemberIds.has(row.memberId) && (
+                              <Badge variant="outline" className="ml-1">Same member as another name</Badge>
+                            )}
+                          </td>
+                          <td className="px-2 py-1">
+                            <select
+                              className="w-full rounded-md border bg-background px-2 py-1 text-sm"
+                              value={row.memberId}
+                              onChange={(e) => setMember(row.key, e.target.value)}
+                              aria-label={`Member for ${row.name}`}
+                            >
+                              <option value={SKIP}>— Don&apos;t import —</option>
+                              {row.candidateIds.length > 0 && (
+                                <optgroup label="Possible matches">
+                                  {row.candidateIds.map((id) => (
+                                    <option key={id} value={id}>
+                                      {memberLabels.get(id)}
+                                    </option>
+                                  ))}
+                                </optgroup>
+                              )}
+                              <optgroup label="All members">
+                                {preview.members
+                                  .filter((m) => !candidateSet.has(m.id))
+                                  .map((m) => (
+                                    <option key={m.id} value={m.id}>
+                                      {m.label}
+                                    </option>
+                                  ))}
+                              </optgroup>
+                            </select>
+                          </td>
+                        </tr>
+                      );
+                    })}
+                    {visibleRows.length === 0 && (
+                      <tr>
+                        <td colSpan={5} className="px-2 py-6 text-center text-muted-foreground">
+                          Every name matched a member.
+                        </td>
+                      </tr>
+                    )}
+                  </tbody>
+                </table>
+              </div>
+
+              <p className="text-sm">
+                Will import <strong>{summary.records.toLocaleString()}</strong> attendance records for{" "}
+                <strong>{summary.included}</strong> names across <strong>{summary.dates}</strong> service dates.{" "}
+                {summary.skipped > 0 && `${summary.skipped} names will be skipped. `}
+                Missing services are created (Sundays as Divine Service). Records already in the app are left as they are.
+              </p>
+            </div>
+          )}
+
+          {step === "done" && result && (
+            <div className="space-y-2 text-sm">
+              <p className="font-medium">Import complete.</p>
+              <ul className="list-disc pl-5">
+                <li>{result.recordsCreated.toLocaleString()} attendance records added</li>
+                <li>{result.recordsAlreadyPresent.toLocaleString()} were already in the app and left unchanged</li>
+                <li>{result.servicesCreated} services created</li>
+                <li>{result.membersImported} members</li>
+              </ul>
+            </div>
+          )}
+
+          <DialogFooter>
+            {step === "review" && (
+              <>
+                <Button variant="outline" className="cursor-pointer" disabled={!!busy} onClick={reset}>
+                  Start Over
+                </Button>
+                <Button className="cursor-pointer" disabled={!!busy || summary.records === 0} onClick={onImport}>
+                  {busy ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : null}
+                  {busy ?? `Import ${summary.records.toLocaleString()} Records`}
+                </Button>
+              </>
+            )}
+            {step === "done" && (
+              <Button className="cursor-pointer" onClick={() => setOpen(false)}>
+                Close
+              </Button>
+            )}
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    </>
+  );
+}

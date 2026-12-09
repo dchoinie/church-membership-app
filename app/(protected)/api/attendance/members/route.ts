@@ -84,8 +84,13 @@ export async function GET(request: Request) {
         return byName(a, b);
       });
 
-      // The household is placed by its head of house, or by its first member when there's no head
-      const anchor = group.find((m) => m.sequence === "head_of_house") ?? [...group].sort(byName)[0];
+      // The household is placed by its head of house. Without one (roles are often not filled in),
+      // use the oldest member, who is usually the head; if no birth dates either, the first by name.
+      const oldest = group
+        .filter((m) => birthDates.get(m.id))
+        .sort((a, b) => birthDates.get(a.id)!.localeCompare(birthDates.get(b.id)!))[0];
+      const anchor =
+        group.find((m) => m.sequence === "head_of_house") ?? oldest ?? [...group].sort(byName)[0];
       const label = group[0].householdName || `${anchor.firstName} ${anchor.lastName}`;
       return { key, label, anchor, group };
     });

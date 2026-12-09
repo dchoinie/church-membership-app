@@ -46,3 +46,6 @@ next-env.d.ts
 # internal
 feature_suggestions.md
 docs/*
+
+# local data backups (contain member data)
+/backups/
