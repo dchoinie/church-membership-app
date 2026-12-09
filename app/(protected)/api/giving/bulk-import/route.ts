@@ -7,6 +7,7 @@ import { requireAdmin } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
 import { sanitizeText } from "@/lib/sanitize";
+import { GUEST_GIVING_ENVELOPE, getGuestGivingMemberId } from "@/lib/guest-giving";
 
 export async function POST(request: Request) {
   try {
@@ -279,39 +280,44 @@ export async function POST(request: Request) {
             );
             continue;
           }
-          const membersForEnvelope = membersByEnvelope.get(envelopeNum);
-          if (!membersForEnvelope || membersForEnvelope.length === 0) {
-            results.failed++;
-            results.errors.push(
-              `Row ${i + 1}: No members found for envelope number ${envelopeNum}`,
-            );
-            continue;
-          }
+          // Guest gifts (envelope 0) all go to the church's one "Guest Giving" record
+          if (envelopeNum === GUEST_GIVING_ENVELOPE) {
+            targetMemberId = await getGuestGivingMemberId(churchId);
+          } else {
+            const membersForEnvelope = membersByEnvelope.get(envelopeNum);
+            if (!membersForEnvelope || membersForEnvelope.length === 0) {
+              results.failed++;
+              results.errors.push(
+                `Row ${i + 1}: No members found for envelope number ${envelopeNum}`,
+              );
+              continue;
+            }
 
-          // Find head of household using sequence column
-          const firstMember = membersForEnvelope[0];
-          if (firstMember.householdId) {
-            const [headOfHousehold] = await db
-              .select({ id: members.id })
-              .from(members)
-              .where(
-                and(
-                  eq(members.householdId, firstMember.householdId),
-                  eq(members.sequence, "head_of_house"),
-                  eq(members.churchId, churchId)
+            // Find head of household using sequence column
+            const firstMember = membersForEnvelope[0];
+            if (firstMember.householdId) {
+              const [headOfHousehold] = await db
+                .select({ id: members.id })
+                .from(members)
+                .where(
+                  and(
+                    eq(members.householdId, firstMember.householdId),
+                    eq(members.sequence, "head_of_house"),
+                    eq(members.churchId, churchId)
+                  )
                 )
-              )
-              .limit(1);
+                .limit(1);
 
-            if (headOfHousehold) {
-              targetMemberId = headOfHousehold.id;
+              if (headOfHousehold) {
+                targetMemberId = headOfHousehold.id;
+              } else {
+                // Fallback to first member if no head of house found
+                targetMemberId = firstMember.id;
+              }
             } else {
-              // Fallback to first member if no head of house found
+              // Fallback to first member if no household ID
               targetMemberId = firstMember.id;
             }
-          } else {
-            // Fallback to first member if no household ID
-            targetMemberId = firstMember.id;
           }
         } else if (memberIdStr) {
           const member = membersById.get(memberIdStr);

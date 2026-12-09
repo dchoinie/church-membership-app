@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq, and, ne, isNotNull, asc } from "drizzle-orm";
+import { onlyRealMembers } from "@/lib/guests";
 
 import { db } from "@/db";
 import { members } from "@/db/schema";
@@ -38,7 +39,7 @@ export async function GET(request: Request) {
     const includeDeceased = searchParams.get("includeDeceased") === "true";
     const responseFormat = searchParams.get("format") === "csv" ? "csv" : "json";
 
-    const conditions = [eq(members.churchId, churchId)];
+    const conditions = [eq(members.churchId, churchId), onlyRealMembers];
     if (!includeDeceased) {
       // Deceased members can no longer give, so they only clutter the lookup
       conditions.push(ne(members.participation, "deceased"));

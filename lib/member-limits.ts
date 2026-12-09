@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { churches, members } from "@/db/schema";
 import { eq, count, and } from "drizzle-orm";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 /**
  * Get the maximum allowed members for a subscription plan
@@ -57,7 +57,7 @@ export async function checkMemberLimit(
     .select({ count: count() })
     .from(members)
     // Guests (non-members tracked for attendance) don't count toward the plan limit
-    .where(and(eq(members.churchId, churchId), notGuestMember));
+    .where(and(eq(members.churchId, churchId), onlyRealMembers));
 
   const currentCount = memberCountResult.count;
   const newCount = currentCount + additionalMembers;

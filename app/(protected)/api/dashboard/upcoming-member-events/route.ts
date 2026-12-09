@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { members, household } from "@/db/schema";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 const DAYS_AHEAD = 90;
 const MAX_EVENTS = 20;
@@ -71,7 +71,7 @@ export async function GET(request: Request) {
       .from(members)
       .leftJoin(household, eq(members.householdId, household.id))
       .where(
-        and(isNotNull(members.baptismDate), eq(members.churchId, churchId), notGuestMember)
+        and(isNotNull(members.baptismDate), eq(members.churchId, churchId), onlyRealMembers)
       );
 
     for (const m of membersWithBaptism) {
@@ -110,7 +110,7 @@ export async function GET(request: Request) {
         and(
           isNotNull(members.confirmationDate),
           eq(members.churchId, churchId),
-          notGuestMember,
+          onlyRealMembers,
         )
       );
 
@@ -150,7 +150,7 @@ export async function GET(request: Request) {
         and(
           isNotNull(members.weddingAnniversaryDate),
           eq(members.churchId, churchId),
-          notGuestMember,
+          onlyRealMembers,
         )
       );
 

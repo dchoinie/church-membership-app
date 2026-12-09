@@ -6,7 +6,7 @@ import { members, household } from "@/db/schema";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decryptMember } from "@/lib/encryption";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 export async function GET(request: Request) {
   try {
@@ -25,7 +25,7 @@ export async function GET(request: Request) {
       })
       .from(members)
       .leftJoin(household, eq(members.householdId, household.id))
-      .where(and(eq(members.churchId, churchId), notGuestMember));
+      .where(and(eq(members.churchId, churchId), onlyRealMembers));
 
     const currentDate = new Date();
     const currentYear = currentDate.getFullYear();

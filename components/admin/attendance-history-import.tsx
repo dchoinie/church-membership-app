@@ -19,7 +19,12 @@ import {
 } from "@/components/ui/dialog";
 import { apiFetch } from "@/lib/api-client";
 import { openXlsx } from "@/lib/xlsx-reader";
-import { parseAttendanceWorkbook, type ParsedAttendanceHistory, type MatchStatus } from "@/lib/attendance-history-import";
+import {
+  nameFieldsFromSheet,
+  parseAttendanceWorkbook,
+  type ParsedAttendanceHistory,
+  type MatchStatus,
+} from "@/lib/attendance-history-import";
 
 interface PreviewResponse {
   church: { id: string; name: string; subdomain: string };
@@ -34,8 +39,14 @@ interface ReviewRow {
   dates: string[];
   status: MatchStatus;
   candidateIds: string[];
-  /** Selected member, or "" to skip */
+  /** Selected member, SKIP, or FORMER / GUEST to create one */
   memberId: string;
+  /** Chosen by hand, so the guest cutoff no longer changes it */
+  touched: boolean;
+  /** Attended in the last year of the spreadsheet: likely still around */
+  recent: boolean;
+  /** The name splits into last and first, so a former member can be created */
+  canCreateFormer: boolean;
 }
 
 interface ImportResult {
@@ -43,9 +54,26 @@ interface ImportResult {
   recordsCreated: number;
   recordsAlreadyPresent: number;
   membersImported: number;
+  formerMembersCreated: number;
+  guestsCreated: number;
 }
 
 const SKIP = "";
+const FORMER = "__former__";
+const GUEST = "__guest__";
+const NEW_PERSON = new Set([FORMER, GUEST]);
+const RECENT_DAYS = 365;
+const DEFAULT_GUEST_CUTOFF = 12;
+
+/** Default for a name that matched no one: few services means a guest, more a former member */
+function defaultChoice(row: Pick<ReviewRow, "canCreateFormer" | "dates">, guestCutoff: number): string {
+  if (!row.canCreateFormer) return SKIP;
+  return row.dates.length < guestCutoff ? GUEST : FORMER;
+}
+
+function daysBetween(from: string, to: string): number {
+  return (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000;
+}
 
 /**
  * Super-admin: import a church's past attendance from their own yearly spreadsheet
@@ -61,6 +89,7 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
   const [preview, setPreview] = useState<PreviewResponse | null>(null);
   const [rows, setRows] = useState<ReviewRow[]>([]);
   const [onlyNeedsReview, setOnlyNeedsReview] = useState(true);
+  const [guestCutoff, setGuestCutoff] = useState(DEFAULT_GUEST_CUTOFF);
   const [result, setResult] = useState<ImportResult | null>(null);
 
   const reset = () => {
@@ -72,6 +101,7 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
     setRows([]);
     setResult(null);
     setOnlyNeedsReview(true);
+    setGuestCutoff(DEFAULT_GUEST_CUTOFF);
   };
 
   const onFile = async (file: File | undefined) => {
@@ -99,16 +129,22 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
       const previewData = data as PreviewResponse;
       setPreview(previewData);
 
+      const sheetEnd = history.serviceDates[history.serviceDates.length - 1];
       setRows(
         withAttendance.map((person, index) => {
           const match = previewData.matches[index];
+          const canCreateFormer = nameFieldsFromSheet(person.name) !== null;
           return {
             key: person.key,
             name: person.name,
             dates: person.dates,
             status: match.status,
             candidateIds: match.candidateIds,
-            memberId: match.memberId ?? SKIP,
+            // Names that match no one become guests or former members unless changed
+            memberId: match.memberId ?? defaultChoice({ canCreateFormer, dates: person.dates }, guestCutoff),
+            touched: false,
+            recent: daysBetween(person.dates[person.dates.length - 1], sheetEnd) <= RECENT_DAYS,
+            canCreateFormer,
           };
         }),
       );
@@ -128,14 +164,20 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
   // Members chosen for more than one sheet name (allowed, e.g. a name spelled two ways)
   const duplicateMemberIds = useMemo(() => {
     const counts = new Map<string, number>();
-    rows.forEach((r) => r.memberId && counts.set(r.memberId, (counts.get(r.memberId) ?? 0) + 1));
+    rows.forEach((r) => r.memberId && !NEW_PERSON.has(r.memberId) && counts.set(r.memberId, (counts.get(r.memberId) ?? 0) + 1));
     return new Set(Array.from(counts).filter(([, n]) => n > 1).map(([id]) => id));
   }, [rows]);
 
   const summary = useMemo(() => {
     const included = rows.filter((r) => r.memberId);
     const dates = new Set(included.flatMap((r) => r.dates));
+    const distinctNames = (list: ReviewRow[]) => new Set(list.map((r) => r.name.trim().toLowerCase())).size;
+    const formers = included.filter((r) => r.memberId === FORMER);
+    const guests = included.filter((r) => r.memberId === GUEST);
     return {
+      formers: distinctNames(formers),
+      guests: distinctNames(guests),
+      recentNew: [...formers, ...guests].filter((r) => r.recent).length,
       matched: rows.filter((r) => r.status === "matched").length,
       suggested: rows.filter((r) => r.status === "suggested").length,
       unmatched: rows.filter((r) => r.status === "unmatched").length,
@@ -149,26 +191,54 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
   const visibleRows = onlyNeedsReview ? rows.filter((r) => r.status !== "matched" || duplicateMemberIds.has(r.memberId)) : rows;
 
   const setMember = (key: string, memberId: string) =>
-    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, memberId } : r)));
+    setRows((prev) => prev.map((r) => (r.key === key ? { ...r, memberId, touched: true } : r)));
+
+  // Re-apply the default to unmatched names not changed by hand
+  const changeGuestCutoff = (value: number) => {
+    const cutoff = Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
+    setGuestCutoff(cutoff);
+    setRows((prev) =>
+      prev.map((r) =>
+        r.status === "unmatched" && !r.touched ? { ...r, memberId: defaultChoice(r, cutoff) } : r,
+      ),
+    );
+  };
 
   const onImport = async () => {
     setError(null);
     setBusy("Importing...");
     try {
       // One entry per member, combining sheet names mapped to the same person
+      // (and one per new former member or guest name)
       const byMember = new Map<string, Set<string>>();
+      const byNewName = new Map<string, { name: string; kind: "former" | "guest"; dates: Set<string> }>();
       rows.forEach((r) => {
         if (!r.memberId) return;
-        const dates = byMember.get(r.memberId) ?? new Set<string>();
+        let dates: Set<string>;
+        if (NEW_PERSON.has(r.memberId)) {
+          const kind = r.memberId === FORMER ? "former" : "guest";
+          const nameKey = `${kind}|${r.name.trim().toLowerCase()}`;
+          const entry = byNewName.get(nameKey) ?? { name: r.name.trim(), kind, dates: new Set<string>() };
+          byNewName.set(nameKey, entry);
+          dates = entry.dates;
+        } else {
+          dates = byMember.get(r.memberId) ?? new Set<string>();
+          byMember.set(r.memberId, dates);
+        }
         r.dates.forEach((d) => dates.add(d));
-        byMember.set(r.memberId, dates);
       });
 
       const response = await apiFetch(`/api/admin/churches/${churchId}/import-attendance-history`, {
         method: "POST",
         body: JSON.stringify({
           mode: "commit",
-          people: Array.from(byMember, ([memberId, dates]) => ({ memberId, dates: Array.from(dates) })),
+          people: [
+            ...Array.from(byMember, ([memberId, dates]) => ({ memberId, dates: Array.from(dates) })),
+            ...Array.from(byNewName.values(), ({ name, kind, dates }) => ({
+              newPerson: { name, kind },
+              dates: Array.from(dates),
+            })),
+          ],
         }),
       });
       const data = await response.json().catch(() => ({}));
@@ -253,6 +323,21 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
                 )}
               </div>
 
+              <div className="flex flex-wrap items-center gap-x-6 gap-y-2">
+              <div className="flex items-center gap-2">
+                <Label htmlFor="guest-cutoff" className="font-normal whitespace-nowrap">
+                  Names that match no one: create as a guest if fewer than
+                </Label>
+                <Input
+                  id="guest-cutoff"
+                  type="number"
+                  min={0}
+                  className="h-8 w-20"
+                  value={guestCutoff}
+                  onChange={(e) => changeGuestCutoff(parseInt(e.target.value, 10))}
+                />
+                <span className="text-sm whitespace-nowrap">services, otherwise as a former member</span>
+              </div>
               <div className="flex items-center gap-2">
                 <Checkbox
                   id="only-needs-review"
@@ -262,6 +347,7 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
                 <Label htmlFor="only-needs-review" className="font-normal cursor-pointer">
                   Show only names that need review ({rows.length - summary.matched})
                 </Label>
+              </div>
               </div>
 
               <div className="overflow-auto flex-1 min-h-0 border rounded-md">
@@ -297,6 +383,15 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
                             {row.memberId && duplicateMemberIds.has(row.memberId) && (
                               <Badge variant="outline" className="ml-1">Same member as another name</Badge>
                             )}
+                            {NEW_PERSON.has(row.memberId) && row.recent && (
+                              <Badge
+                                variant="outline"
+                                className="ml-1 border-amber-500 text-amber-700"
+                                title="Attended within the last year of the spreadsheet. If they're a current member, pick them instead."
+                              >
+                                Attended recently: check
+                              </Badge>
+                            )}
                           </td>
                           <td className="px-2 py-1">
                             <select
@@ -306,6 +401,12 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
                               aria-label={`Member for ${row.name}`}
                             >
                               <option value={SKIP}>— Don&apos;t import —</option>
+                              {row.canCreateFormer && (
+                                <>
+                                  <option value={FORMER}>+ Create as former member</option>
+                                  <option value={GUEST}>+ Create as guest</option>
+                                </>
+                              )}
                               {row.candidateIds.length > 0 && (
                                 <optgroup label="Possible matches">
                                   {row.candidateIds.map((id) => (
@@ -343,6 +444,18 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
               <p className="text-sm">
                 Will import <strong>{summary.records.toLocaleString()}</strong> attendance records for{" "}
                 <strong>{summary.included}</strong> names across <strong>{summary.dates}</strong> service dates.{" "}
+                {(summary.formers > 0 || summary.guests > 0) && (
+                  <>
+                    New records: <strong>{summary.formers}</strong> former members and{" "}
+                    <strong>{summary.guests}</strong> guests (inactive, not counted as members
+                    {summary.recentNew > 0 && (
+                      <>
+                        ; <span className="text-amber-700">{summary.recentNew} attended recently, so check them</span>
+                      </>
+                    )}
+                    ).{" "}
+                  </>
+                )}
                 {summary.skipped > 0 && `${summary.skipped} names will be skipped. `}
                 Missing services are created (Sundays as Divine Service). Records already in the app are left as they are.
               </p>
@@ -356,7 +469,10 @@ export function AttendanceHistoryImport({ churchId, churchName }: { churchId: st
                 <li>{result.recordsCreated.toLocaleString()} attendance records added</li>
                 <li>{result.recordsAlreadyPresent.toLocaleString()} were already in the app and left unchanged</li>
                 <li>{result.servicesCreated} services created</li>
-                <li>{result.membersImported} members</li>
+                <li>
+                  {result.membersImported} people, including {result.formerMembersCreated} former members and{" "}
+                  {result.guestsCreated} guests created
+                </li>
               </ul>
             </div>
           )}

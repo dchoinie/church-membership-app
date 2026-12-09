@@ -10,7 +10,7 @@ import { checkCsrfToken } from "@/lib/csrf";
 import { sanitizeText, sanitizeEmail } from "@/lib/sanitize";
 import { encrypt, decryptMember } from "@/lib/encryption";
 import { GUEST_HOUSEHOLD_NAME, GUEST_MEMBERSHIP_CODE } from "@/lib/guests";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 const VALID_SEQUENCES = ["head_of_house", "spouse", "child"] as const;
 
@@ -47,7 +47,7 @@ export async function GET(request: Request) {
     const [totalResult] = await db
       .select({ count: count() })
       .from(members)
-      .where(and(eq(members.churchId, churchId), notGuestMember));
+      .where(and(eq(members.churchId, churchId), onlyRealMembers));
     const total = totalResult.count;
     const totalPages = Math.ceil(total / validPageSize);
 
@@ -84,7 +84,7 @@ export async function GET(request: Request) {
         updatedAt: members.updatedAt,
       })
       .from(members)
-      .where(and(eq(members.churchId, churchId), notGuestMember))
+      .where(and(eq(members.churchId, churchId), onlyRealMembers))
       .orderBy(asc(members.lastName), asc(members.firstName), asc(members.id))
       .limit(validPageSize)
       .offset(offset);

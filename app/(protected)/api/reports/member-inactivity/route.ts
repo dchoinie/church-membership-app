@@ -6,7 +6,7 @@ import { db } from "@/db";
 import { members, household, attendance, services } from "@/db/schema";
 import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 const VALID_PARTICIPATION = ["active", "inactive", "homebound", "military", "school", "deceased"] as const;
 type Participation = (typeof VALID_PARTICIPATION)[number];
@@ -100,7 +100,7 @@ export async function GET(request: Request) {
       .where(
         and(
           eq(members.churchId, churchId),
-          notGuestMember,
+          onlyRealMembers,
           inArray(members.participation, participation),
         ),
       )

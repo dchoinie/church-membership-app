@@ -4,6 +4,7 @@ import { churches, members, subscriptions } from "@/db/schema";
 import { requireSuperAdmin } from "@/lib/auth-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { eq, count, desc, inArray, gte } from "drizzle-orm";
+import { onlyRealMembers } from "@/lib/guests";
 
 export async function GET(request: Request) {
   try {
@@ -22,7 +23,7 @@ export async function GET(request: Request) {
     const totalChurches = churchCountResult.count;
 
     // Total members across all churches
-    const [memberCountResult] = await db.select({ count: count() }).from(members);
+    const [memberCountResult] = await db.select({ count: count() }).from(members).where(onlyRealMembers);
     const totalMembers = memberCountResult.count;
 
     // Churches with subscription issues (past_due, canceled, unpaid)

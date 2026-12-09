@@ -5,6 +5,7 @@ import { getTenantFromRequest } from "@/lib/tenant-context";
 import { db } from "@/db";
 import { giving, givingCategories, household, givingStatements, churches, members, givingItems } from "@/db/schema";
 import { eq, and, gte, lte, inArray, asc } from "drizzle-orm";
+import { notNonMemberOnlyHousehold } from "@/lib/guests";
 import {
   generateGivingStatementPDF,
   generateStatementNumber,
@@ -110,7 +111,9 @@ export async function POST(request: Request) {
             and(
               eq(household.churchId, churchId),
               gte(giving.dateGiven, startDate),
-              lte(giving.dateGiven, endDate)
+              lte(giving.dateGiven, endDate),
+              // Guest gifts are anonymous: no statement for the "Guests" household
+              notNonMemberOnlyHousehold
             )
           )
           .then((rows) => rows.map((r) => r.id));

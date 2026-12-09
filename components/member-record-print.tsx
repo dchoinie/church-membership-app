@@ -8,7 +8,7 @@ import { Button } from "@/components/ui/button";
 import { useChurch } from "@/lib/hooks/use-church";
 import { useHousehold } from "@/lib/hooks/use-household";
 import type { Member } from "@/lib/hooks/use-member";
-import { isGuest } from "@/lib/guests";
+import { isFormerMember, isGuest } from "@/lib/guests";
 import { printElement } from "@/lib/print-html";
 
 // Dates come as YYYY-MM-DD: parse as a local date so they don't shift a day; printed as 12/29/1953
@@ -69,7 +69,11 @@ export function MemberRecordPrint({ member }: { member: Member }) {
   const { household, members: householdMembers } = useHousehold(member.householdId ?? null);
 
   const membershipCode = member.membershipCode;
-  const isMember = !isGuest({ membershipCode });
+  const memberAnswer = isGuest({ membershipCode })
+    ? "No (guest)"
+    : isFormerMember({ membershipCode })
+      ? "No (former member)"
+      : "Yes";
 
   const nameLine = `${member.lastName}, ${[member.firstName, member.middleName].filter(Boolean).join(" ")}${member.suffix ? ` ${member.suffix}` : ""}`;
 
@@ -126,7 +130,7 @@ export function MemberRecordPrint({ member }: { member: Member }) {
             <Field label="Household" value={household?.name} />
           </div>
           <div>
-            <Field label="Member?" value={isMember ? "Yes" : "No (guest)"} />
+            <Field label="Member?" value={memberAnswer} />
           </div>
         </div>
 

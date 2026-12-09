@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { household, members } from "@/db/schema";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
-import { notGuestOnlyHousehold } from "@/lib/guests";
+import { notNonMemberOnlyHousehold } from "@/lib/guests";
 
 /**
  * Every household in the church, for household pickers (member edit, move member).
@@ -24,7 +24,7 @@ export async function GET(request: Request) {
         type: household.type,
       })
       .from(household)
-      .where(and(eq(household.churchId, churchId), notGuestOnlyHousehold))
+      .where(and(eq(household.churchId, churchId), notNonMemberOnlyHousehold))
       .orderBy(asc(household.name), asc(household.id));
 
     // Member names, used to label households that have no name

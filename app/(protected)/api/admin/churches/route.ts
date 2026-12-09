@@ -4,7 +4,8 @@ import { churches, members, subscriptions, userChurches } from "@/db/schema";
 import { user } from "@/auth-schema";
 import { requireSuperAdmin } from "@/lib/auth-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
-import { eq, count, desc, inArray } from "drizzle-orm";
+import { and, eq, count, desc, inArray } from "drizzle-orm";
+import { onlyRealMembers } from "@/lib/guests";
 
 export async function GET(request: Request) {
   try {
@@ -132,7 +133,7 @@ export async function GET(request: Request) {
         const [memberCountResult] = await db
           .select({ count: count() })
           .from(members)
-          .where(eq(members.churchId, church.id));
+          .where(and(eq(members.churchId, church.id), onlyRealMembers));
 
         const sub = subscriptionByChurch.get(church.id);
         const subscribedAt = sub?.subscribedAt ?? church.createdAt;

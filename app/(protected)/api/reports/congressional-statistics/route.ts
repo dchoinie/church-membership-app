@@ -6,7 +6,7 @@ import { members, services, attendance } from "@/db/schema";
 import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decrypt } from "@/lib/encryption";
-import { GUEST_MEMBERSHIP_CODE, notGuestMember } from "@/lib/guests";
+import { GUEST_MEMBERSHIP_CODE, onlyRealMembers } from "@/lib/guests";
 
 // Helper function to escape CSV values
 function escapeCsvValue(value: string | number | null | undefined): string {
@@ -75,7 +75,7 @@ export async function GET(request: Request) {
     const totalBaptizedResult = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(members)
-      .where(and(eq(members.churchId, churchId), notGuestMember, isNotNull(members.baptismDate)));
+      .where(and(eq(members.churchId, churchId), onlyRealMembers, isNotNull(members.baptismDate)));
 
     const totalBaptizedMembership = totalBaptizedResult[0]?.count || 0;
 
@@ -89,7 +89,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId), notGuestMember,
+          eq(members.churchId, churchId), onlyRealMembers,
           isNotNull(members.baptismDate),
           gte(members.baptismDate, startDate),
           lte(members.baptismDate, endDate)
@@ -117,7 +117,7 @@ export async function GET(request: Request) {
     const totalConfirmedResult = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(members)
-      .where(and(eq(members.churchId, churchId), notGuestMember, isNotNull(members.confirmationDate)));
+      .where(and(eq(members.churchId, churchId), onlyRealMembers, isNotNull(members.confirmationDate)));
 
     const totalConfirmedMembership = totalConfirmedResult[0]?.count || 0;
 
@@ -131,7 +131,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId), notGuestMember,
+          eq(members.churchId, churchId), onlyRealMembers,
           isNotNull(members.confirmationDate),
           gte(members.confirmationDate, startDate),
           lte(members.confirmationDate, endDate)
@@ -161,7 +161,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId), notGuestMember,
+          eq(members.churchId, churchId), onlyRealMembers,
           isNotNull(members.deceasedDate),
           gte(members.deceasedDate, startDate),
           lte(members.deceasedDate, endDate)
@@ -173,7 +173,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId), notGuestMember,
+          eq(members.churchId, churchId), onlyRealMembers,
           isNotNull(members.dateRemoved),
           gte(members.dateRemoved, startDate),
           lte(members.dateRemoved, endDate)

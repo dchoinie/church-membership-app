@@ -6,6 +6,7 @@ import { attendance, members, services } from "@/db/schema";
 import { getAuthContext, requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
+import { FORMER_MEMBERSHIP_CODE } from "@/lib/guests";
 
 export async function GET(request: Request) {
   try {
@@ -144,8 +145,13 @@ export async function POST(request: Request) {
 
     // Get all existing attendance records for this service to handle deletions
     const existingRecords = await db
-      .select()
+      .select({
+        id: attendance.id,
+        memberId: attendance.memberId,
+        membershipCode: members.membershipCode,
+      })
       .from(attendance)
+      .innerJoin(members, eq(attendance.memberId, members.id))
       .where(eq(attendance.serviceId, body.serviceId));
 
     const processedMemberIds = new Set<string>();
@@ -235,8 +241,11 @@ export async function POST(request: Request) {
 
     // Delete attendance records for members who were previously marked as attended
     // but are no longer in the attended list (if updating existing attendance)
+    // Former members aren't on the attendance form, so their (imported) records are never
+    // sent back: keep them rather than treat them as unchecked.
     const recordsToDelete = existingRecords.filter(
-      (existing) => !processedMemberIds.has(existing.memberId),
+      (existing) =>
+        !processedMemberIds.has(existing.memberId) && existing.membershipCode !== FORMER_MEMBERSHIP_CODE,
     );
 
     for (const recordToDelete of recordsToDelete) {

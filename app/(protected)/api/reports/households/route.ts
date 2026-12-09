@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { eq, and } from "drizzle-orm";
+import { notNonMemberOnlyHousehold, onlyRealMembers } from "@/lib/guests";
 
 import { db } from "@/db";
 import { household, members } from "@/db/schema";
@@ -19,7 +20,7 @@ export async function GET(request: Request) {
         type: household.type,
       })
       .from(household)
-      .where(eq(household.churchId, churchId));
+      .where(and(eq(household.churchId, churchId), notNonMemberOnlyHousehold));
 
     // For each household, get members with envelope numbers (filtered by churchId)
     const householdsWithEnvelopes = await Promise.all(
@@ -32,7 +33,7 @@ export async function GET(request: Request) {
             envelopeNumber: members.envelopeNumber,
           })
           .from(members)
-          .where(and(eq(members.householdId, h.id), eq(members.churchId, churchId)));
+          .where(and(eq(members.householdId, h.id), eq(members.churchId, churchId), onlyRealMembers));
 
         // Get the envelope number (should be consistent per household)
         const envelopeNumber = householdMembers.find((m) => m.envelopeNumber !== null)?.envelopeNumber || null;

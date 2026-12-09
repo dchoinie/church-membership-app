@@ -7,6 +7,7 @@ import { getGivingAccess, requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
 import { sanitizeText } from "@/lib/sanitize";
+import { GUEST_GIVING_ENVELOPE, getGuestGivingMemberId } from "@/lib/guest-giving";
 
 export async function GET(request: Request) {
   try {
@@ -287,22 +288,9 @@ export async function POST(request: Request) {
         );
       }
 
-      // Handle guest (envelope number 0) - find a guest member
-      if (envelopeNum === 0) {
-        const [guestMember] = await db
-          .select({ id: members.id })
-          .from(members)
-          .where(and(eq(members.membershipCode, "GUEST"), eq(members.churchId, churchId)))
-          .limit(1);
-
-        if (!guestMember) {
-          return NextResponse.json(
-            { error: "No guest member found. Please create a guest member through attendance records first." },
-            { status: 404 },
-          );
-        }
-
-        targetMemberId = guestMember.id;
+      // Guest gifts (envelope 0) all go to the church's one "Guest Giving" record
+      if (envelopeNum === GUEST_GIVING_ENVELOPE) {
+        targetMemberId = await getGuestGivingMemberId(churchId);
       } else {
         // Find all members with this envelope number (filtered by churchId)
         const membersWithEnvelope = await db

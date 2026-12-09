@@ -5,7 +5,7 @@ import { db } from "@/db";
 import { members, giving, givingItems, services, attendance } from "@/db/schema";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 export async function GET(request: Request) {
   try {
@@ -35,14 +35,14 @@ export async function GET(request: Request) {
     const [totalMembersResult] = await db
       .select({ count: count() })
       .from(members)
-      .where(and(eq(members.churchId, churchId), notGuestMember));
+      .where(and(eq(members.churchId, churchId), onlyRealMembers));
     const totalMembers = totalMembersResult.count;
 
     // Get active vs inactive members
     const [activeMembersResult] = await db
       .select({ count: count() })
       .from(members)
-      .where(and(eq(members.churchId, churchId), eq(members.participation, "active"), notGuestMember));
+      .where(and(eq(members.churchId, churchId), eq(members.participation, "active"), onlyRealMembers));
     const activeMembers = activeMembersResult.count;
     const inactiveMembers = totalMembers - activeMembers;
 

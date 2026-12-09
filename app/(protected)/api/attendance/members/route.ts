@@ -6,7 +6,7 @@ import { members, household } from "@/db/schema";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decrypt } from "@/lib/encryption";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 const ROLE_ORDER: Record<string, number> = { head_of_house: 0, spouse: 1, child: 2 };
 
@@ -57,7 +57,7 @@ export async function GET(request: Request) {
       .from(members)
       .leftJoin(household, eq(members.householdId, household.id))
       // Guests are entered separately on the attendance form, not in the member list
-      .where(and(participationFilter, eq(members.churchId, churchId), notGuestMember));
+      .where(and(participationFilter, eq(members.churchId, churchId), onlyRealMembers));
 
     // Group by household; a member without a household is a group of their own
     const groups = new Map<string, typeof rows>();

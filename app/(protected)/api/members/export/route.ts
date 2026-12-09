@@ -6,7 +6,7 @@ import { members, household } from "@/db/schema";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decryptMember } from "@/lib/encryption";
-import { notGuestMember } from "@/lib/guests";
+import { onlyRealMembers } from "@/lib/guests";
 
 // Helper function to escape CSV values
 function escapeCsvValue(value: string | null | undefined): string {
@@ -81,7 +81,7 @@ export async function GET(request: Request) {
       })
       .from(members)
       .leftJoin(household, eq(members.householdId, household.id))
-      .where(and(eq(members.churchId, churchId), notGuestMember))
+      .where(and(eq(members.churchId, churchId), onlyRealMembers))
       .orderBy(members.lastName, members.firstName);
 
     // Generate CSV rows with all fields (decrypt sensitive fields first)

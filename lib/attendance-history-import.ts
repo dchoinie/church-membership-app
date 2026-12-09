@@ -327,3 +327,23 @@ export function serviceTypeForDate(date: string): string {
   if (month === 12) return "midweek_advent";
   return "festival";
 }
+
+const MAX_NAME_LENGTH = 100;
+
+/**
+ * Split a sheet name such as "Smith, John Jr." into record fields, for creating a former
+ * member. A name in parentheses ("Burns (Hill), Mary") is dropped from the last name.
+ * Returns null when there isn't both a last and a first name.
+ */
+export function nameFieldsFromSheet(
+  name: string,
+): { firstName: string; lastName: string; suffix: string | null } | null {
+  const clean = (value: string) => value.replace(/\s+/g, " ").trim().slice(0, MAX_NAME_LENGTH);
+  const [lastPart, ...firstParts] = name.split(",");
+  const lastName = clean(lastPart.replace(/\(.*?\)/g, " ")) || clean(lastPart);
+  const firstWords = clean(firstParts.join(" ")).split(" ").filter(Boolean);
+  const suffixWord = firstWords.find((w) => SUFFIXES.has(normalizeText(w).replace(/\.$/, "")));
+  const firstName = clean(firstWords.filter((w) => w !== suffixWord).join(" "));
+  if (!lastName || !firstName) return null;
+  return { firstName, lastName, suffix: suffixWord ? suffixWord.replace(/\.$/, "") : null };
+}
