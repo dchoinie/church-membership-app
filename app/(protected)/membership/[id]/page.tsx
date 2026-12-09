@@ -49,6 +49,9 @@ import {
   CardTitle,
 } from "@/components/ui/card";
 
+
+/** Dropdown choice that clears the field (a Select item can't have an empty value) */
+const NONE = "__none__";
 interface Member {
   id: string;
   householdId: string | null;
@@ -263,7 +266,7 @@ export default function MemberDetailPage({
         participation: (member.participation as string) || "active",
         sequence: (member.sequence as string) || "",
         householdId: (member.householdId as string) || "",
-        envelopeNumber: member.envelopeNumber ? String(member.envelopeNumber) : "",
+        envelopeNumber: member.envelopeNumber != null ? String(member.envelopeNumber) : "",
       });
     }
   }, [member, form]);
@@ -527,9 +530,9 @@ export default function MemberDetailPage({
                     <FormItem><FormLabel>Title</FormLabel><FormControl><Input {...field} placeholder="Mr., Mrs., Dr." /></FormControl><FormMessage /></FormItem>
                   )} />
                   <FormField control={form.control} name="sex" render={({ field }) => (
-                    <FormItem><FormLabel>Sex</FormLabel><Select onValueChange={field.onChange} value={field.value}>
+                    <FormItem><FormLabel>Sex</FormLabel><Select onValueChange={(value) => field.onChange(value === NONE ? "" : value)} value={field.value || ""}>
                       <FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
-                      <SelectContent><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
+                      <SelectContent><SelectItem value={NONE}>— None —</SelectItem><SelectItem value="male">Male</SelectItem><SelectItem value="female">Female</SelectItem><SelectItem value="other">Other</SelectItem></SelectContent>
                     </Select><FormMessage /></FormItem>
                   )} />
                   <FormField control={form.control} name="dateOfBirth" render={({ field }) => (
@@ -616,9 +619,10 @@ export default function MemberDetailPage({
                   )} />
                   <FormField control={form.control} name="sequence" render={({ field }) => (
                     <FormItem><FormLabel>Role in Household</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={(value) => field.onChange(value === NONE ? "" : value)} value={field.value || ""}>
                         <FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
                         <SelectContent>
+                          <SelectItem value={NONE}>— None —</SelectItem>
                           <SelectItem value="head_of_house">Head of House</SelectItem>
                           <SelectItem value="spouse">Spouse</SelectItem>
                           <SelectItem value="child">Child</SelectItem>
@@ -644,9 +648,10 @@ export default function MemberDetailPage({
                   )} />
                   <FormField control={form.control} name="receivedBy" render={({ field }) => (
                     <FormItem><FormLabel>Received By</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      <Select onValueChange={(value) => field.onChange(value === NONE ? "" : value)} value={field.value || ""}>
                         <FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
                         <SelectContent>
+                          <SelectItem value={NONE}>— None —</SelectItem>
                           <SelectItem value="adult_confirmation">Adult Confirmation</SelectItem>
                           <SelectItem value="affirmation_of_faith">Affirmation of Faith</SelectItem>
                           <SelectItem value="baptism">Baptism</SelectItem>
@@ -669,9 +674,10 @@ export default function MemberDetailPage({
                   )} />
                   <FormField control={form.control} name="removedBy" render={({ field }) => (
                     <FormItem><FormLabel>Removed By</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value || ""}>
+                      <Select onValueChange={(value) => field.onChange(value === NONE ? "" : value)} value={field.value || ""}>
                         <FormControl><SelectTrigger><SelectValue placeholder="Select" /></SelectTrigger></FormControl>
                         <SelectContent>
+                          <SelectItem value={NONE}>— None —</SelectItem>
                           <SelectItem value="death">Death</SelectItem>
                           <SelectItem value="excommunication">Excommunication</SelectItem>
                           <SelectItem value="inactivity">Inactivity</SelectItem>

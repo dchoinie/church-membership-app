@@ -1,21 +1,13 @@
 import { NextResponse } from "next/server";
-import { eq, and } from "drizzle-orm";
+import { eq, and, ne } from "drizzle-orm";
 
 import { db } from "@/db";
 import { members, household } from "@/db/schema";
 import { getAuthContext, requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
-import { sanitizeText, sanitizeEmail } from "@/lib/sanitize";
-import { encrypt, decryptMember } from "@/lib/encryption";
-
-const VALID_PARTICIPATION_STATUSES = ["active", "deceased", "homebound", "military", "inactive", "school"] as const;
-
-function isValidParticipationStatus(status: string | null | undefined): status is typeof VALID_PARTICIPATION_STATUSES[number] {
-  if (status === null || status === undefined) return false;
-  const normalizedStatus = status.toLowerCase();
-  return VALID_PARTICIPATION_STATUSES.some((validStatus) => validStatus === normalizedStatus);
-}
+import { decryptMember } from "@/lib/encryption";
+import { parseMemberFields } from "@/lib/member-fields";
 
 export async function GET(
   request: Request,
@@ -121,12 +113,10 @@ export async function PUT(
     const { id } = await params;
     const body = await request.json();
 
-    // Validate required fields
-    if (!body.firstName || !body.lastName) {
-      return NextResponse.json(
-        { error: "First name and last name are required" },
-        { status: 400 },
-      );
+    // Read and check the fields; anything not sent keeps its saved value
+    const { fields, error: fieldError } = parseMemberFields(body, { partial: true });
+    if (fieldError) {
+      return NextResponse.json({ error: fieldError }, { status: 400 });
     }
 
     // Check if member exists and belongs to church
@@ -140,17 +130,17 @@ export async function PUT(
       return NextResponse.json({ error: "Member not found" }, { status: 404 });
     }
 
-    // Check email uniqueness if email1 is being changed (within same church)
-    if (body.email1 && body.email1 !== existingMember.email1) {
-      const emailConflict = await db
-        .select()
+    // Email must be unique across every member record (it's a database rule)
+    if (fields.email1 && fields.email1 !== existingMember.email1) {
+      const [emailConflict] = await db
+        .select({ id: members.id })
         .from(members)
-        .where(and(eq(members.email1, body.email1), eq(members.churchId, churchId)))
+        .where(and(eq(members.email1, fields.email1), ne(members.id, id)))
         .limit(1);
 
-      if (emailConflict.length > 0) {
+      if (emailConflict) {
         return NextResponse.json(
-          { error: "Email already exists" },
+          { error: "That email is already used by another member record" },
           { status: 400 },
         );
       }
@@ -181,68 +171,9 @@ export async function PUT(
       }
     }
 
-    // Sanitize input
-    const sanitizedData = {
-      firstName: sanitizeText(body.firstName),
-      middleName: body.middleName !== undefined ? sanitizeText(body.middleName) : existingMember.middleName,
-      lastName: sanitizeText(body.lastName),
-      suffix: body.suffix !== undefined ? sanitizeText(body.suffix) : existingMember.suffix,
-      preferredName: body.preferredName !== undefined ? sanitizeText(body.preferredName) : existingMember.preferredName,
-      maidenName: body.maidenName !== undefined ? sanitizeText(body.maidenName) : existingMember.maidenName,
-      title: body.title !== undefined ? sanitizeText(body.title) : existingMember.title,
-      email1: body.email1 !== undefined ? sanitizeEmail(body.email1) : existingMember.email1,
-      email2: body.email2 !== undefined ? sanitizeEmail(body.email2) : existingMember.email2,
-      phoneHome: body.phoneHome !== undefined ? sanitizeText(body.phoneHome) : existingMember.phoneHome,
-      phoneCell1: body.phoneCell1 !== undefined ? sanitizeText(body.phoneCell1) : existingMember.phoneCell1,
-      phoneCell2: body.phoneCell2 !== undefined ? sanitizeText(body.phoneCell2) : existingMember.phoneCell2,
-      membershipCode: body.membershipCode !== undefined ? sanitizeText(body.membershipCode) : existingMember.membershipCode,
-    };
-
-    // Update member
     const [updatedMember] = await db
       .update(members)
-      .set({
-        householdId: newHouseholdId,
-        firstName: sanitizedData.firstName,
-        middleName: sanitizedData.middleName,
-        lastName: sanitizedData.lastName,
-        suffix: sanitizedData.suffix,
-        preferredName: sanitizedData.preferredName,
-        maidenName: sanitizedData.maidenName,
-        title: sanitizedData.title,
-        sex: body.sex !== undefined ? (body.sex || null) : existingMember.sex,
-        dateOfBirth:
-          body.dateOfBirth !== undefined
-            ? (body.dateOfBirth ? encrypt(body.dateOfBirth) : null)
-            : existingMember.dateOfBirth,
-        email1: sanitizedData.email1,
-        email2: sanitizedData.email2,
-        phoneHome: sanitizedData.phoneHome,
-        phoneCell1: sanitizedData.phoneCell1,
-        phoneCell2: sanitizedData.phoneCell2,
-        baptismDate: body.baptismDate !== undefined ? (body.baptismDate || null) : existingMember.baptismDate,
-        confirmationDate: body.confirmationDate !== undefined ? (body.confirmationDate || null) : existingMember.confirmationDate,
-        weddingAnniversaryDate: body.weddingAnniversaryDate !== undefined ? (body.weddingAnniversaryDate || null) : existingMember.weddingAnniversaryDate,
-        receivedBy: body.receivedBy !== undefined ? (body.receivedBy || null) : existingMember.receivedBy,
-        dateReceived: body.dateReceived !== undefined ? (body.dateReceived || null) : existingMember.dateReceived,
-        removedBy: body.removedBy !== undefined ? (body.removedBy || null) : existingMember.removedBy,
-        dateRemoved: body.dateRemoved !== undefined ? (body.dateRemoved || null) : existingMember.dateRemoved,
-        deceasedDate: body.deceasedDate !== undefined ? (body.deceasedDate || null) : existingMember.deceasedDate,
-        membershipCode: sanitizedData.membershipCode,
-        envelopeNumber: body.envelopeNumber !== undefined ? body.envelopeNumber : existingMember.envelopeNumber,
-        participation: body.participation !== undefined
-          ? (isValidParticipationStatus(body.participation)
-              ? body.participation.toLowerCase()
-              : existingMember.participation)
-          : existingMember.participation,
-        // "" or an unknown value clears the role rather than failing the whole save
-        sequence:
-          body.sequence !== undefined
-            ? (["head_of_house", "spouse", "child"].includes(body.sequence)
-                ? (body.sequence as "head_of_house" | "spouse" | "child")
-                : null)
-            : existingMember.sequence,
-      })
+      .set({ ...fields, householdId: newHouseholdId })
       .where(eq(members.id, id))
       .returning();
 

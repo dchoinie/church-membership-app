@@ -83,17 +83,17 @@ export async function PUT(
       return NextResponse.json({ error: "Household not found" }, { status: 404 });
     }
 
-    // Sanitize input
+    // Sanitize input (a blank value clears the field: null, since undefined would be skipped)
     const sanitizedData = {
-      name: body.name !== undefined ? (body.name ? sanitizeText(body.name) : undefined) : existingHousehold.name,
-      personAssigned: body.personAssigned !== undefined ? (body.personAssigned ? sanitizeText(body.personAssigned) : undefined) : existingHousehold.personAssigned,
-      ministryGroup: body.ministryGroup !== undefined ? (body.ministryGroup ? sanitizeText(body.ministryGroup) : undefined) : existingHousehold.ministryGroup,
-      address1: body.address1 !== undefined ? (body.address1 ? sanitizeText(body.address1) : undefined) : existingHousehold.address1,
-      address2: body.address2 !== undefined ? (body.address2 ? sanitizeText(body.address2) : undefined) : existingHousehold.address2,
-      city: body.city !== undefined ? (body.city ? sanitizeText(body.city) : undefined) : existingHousehold.city,
-      state: body.state !== undefined ? (body.state ? sanitizeText(body.state) : undefined) : existingHousehold.state,
-      zip: body.zip !== undefined ? (body.zip ? sanitizeText(body.zip) : undefined) : existingHousehold.zip,
-      country: body.country !== undefined ? (body.country ? sanitizeText(body.country) : undefined) : existingHousehold.country,
+      name: body.name !== undefined ? (body.name ? sanitizeText(body.name) : null) : existingHousehold.name,
+      personAssigned: body.personAssigned !== undefined ? (body.personAssigned ? sanitizeText(body.personAssigned) : null) : existingHousehold.personAssigned,
+      ministryGroup: body.ministryGroup !== undefined ? (body.ministryGroup ? sanitizeText(body.ministryGroup) : null) : existingHousehold.ministryGroup,
+      address1: body.address1 !== undefined ? (body.address1 ? sanitizeText(body.address1) : null) : existingHousehold.address1,
+      address2: body.address2 !== undefined ? (body.address2 ? sanitizeText(body.address2) : null) : existingHousehold.address2,
+      city: body.city !== undefined ? (body.city ? sanitizeText(body.city) : null) : existingHousehold.city,
+      state: body.state !== undefined ? (body.state ? sanitizeText(body.state) : null) : existingHousehold.state,
+      zip: body.zip !== undefined ? (body.zip ? sanitizeText(body.zip) : null) : existingHousehold.zip,
+      country: body.country !== undefined ? (body.country ? sanitizeText(body.country) : null) : existingHousehold.country,
     };
 
     // Update household
@@ -101,7 +101,7 @@ export async function PUT(
       .update(household)
       .set({
         name: sanitizedData.name,
-        type: body.type !== undefined ? body.type : existingHousehold.type,
+        type: body.type !== undefined ? (body.type || null) : existingHousehold.type,
         isNonHousehold: body.isNonHousehold !== undefined ? body.isNonHousehold : existingHousehold.isNonHousehold,
         personAssigned: sanitizedData.personAssigned,
         ministryGroup: sanitizedData.ministryGroup,
@@ -111,8 +111,8 @@ export async function PUT(
         state: sanitizedData.state,
         zip: sanitizedData.zip,
         country: sanitizedData.country,
-        alternateAddressBegin: body.alternateAddressBegin !== undefined ? body.alternateAddressBegin : existingHousehold.alternateAddressBegin,
-        alternateAddressEnd: body.alternateAddressEnd !== undefined ? body.alternateAddressEnd : existingHousehold.alternateAddressEnd,
+        alternateAddressBegin: body.alternateAddressBegin !== undefined ? (body.alternateAddressBegin || null) : existingHousehold.alternateAddressBegin,
+        alternateAddressEnd: body.alternateAddressEnd !== undefined ? (body.alternateAddressEnd || null) : existingHousehold.alternateAddressEnd,
         updatedAt: new Date(),
       })
       .where(eq(household.id, id))

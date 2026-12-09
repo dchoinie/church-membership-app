@@ -727,7 +727,48 @@ export default function HouseholdViewPage({
                       name="phoneCell1"
                       render={({ field }) => (
                         <FormItem>
-                          <FormLabel>Phone</FormLabel>
+                          <FormLabel>Phone Cell 1</FormLabel>
+                          <FormControl>
+                            <Input type="tel" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <div className="grid grid-cols-3 gap-4">
+                    <FormField
+                      control={memberForm.control}
+                      name="email2"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Email 2</FormLabel>
+                          <FormControl>
+                            <Input type="email" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={memberForm.control}
+                      name="phoneHome"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Phone Home</FormLabel>
+                          <FormControl>
+                            <Input type="tel" {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={memberForm.control}
+                      name="phoneCell2"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Phone Cell 2</FormLabel>
                           <FormControl>
                             <Input type="tel" {...field} />
                           </FormControl>
@@ -827,11 +868,14 @@ export default function HouseholdViewPage({
                               </SelectTrigger>
                             </FormControl>
                             <SelectContent>
+                              <SelectItem value="adult_confirmation">Adult Confirmation</SelectItem>
+                              <SelectItem value="affirmation_of_faith">Affirmation of Faith</SelectItem>
                               <SelectItem value="baptism">Baptism</SelectItem>
-                              <SelectItem value="confirmation">Confirmation</SelectItem>
+                              <SelectItem value="junior_confirmation">Junior Confirmation</SelectItem>
                               <SelectItem value="transfer">Transfer</SelectItem>
-                              <SelectItem value="profession">Profession</SelectItem>
-                              <SelectItem value="other">Other</SelectItem>
+                              <SelectItem value="with_parents">With Parents</SelectItem>
+                              <SelectItem value="other_denomination">Other Denomination</SelectItem>
+                              <SelectItem value="unknown">Unknown</SelectItem>
                             </SelectContent>
                           </Select>
                           <FormMessage />

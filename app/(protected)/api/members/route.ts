@@ -7,27 +7,10 @@ import { getAuthContext, requirePermission } from "@/lib/api-helpers";
 import { checkMemberLimit } from "@/lib/member-limits";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
-import { sanitizeText, sanitizeEmail } from "@/lib/sanitize";
-import { encrypt, decryptMember } from "@/lib/encryption";
+import { decryptMember } from "@/lib/encryption";
+import { parseMemberFields } from "@/lib/member-fields";
 import { GUEST_HOUSEHOLD_NAME, GUEST_MEMBERSHIP_CODE } from "@/lib/guests";
 import { onlyRealMembers } from "@/lib/guests";
-
-const VALID_SEQUENCES = ["head_of_house", "spouse", "child"] as const;
-
-/** Role in household, or null when missing or not a known role */
-function parseSequence(value: unknown): typeof VALID_SEQUENCES[number] | null {
-  return typeof value === "string" && (VALID_SEQUENCES as readonly string[]).includes(value)
-    ? (value as typeof VALID_SEQUENCES[number])
-    : null;
-}
-
-const VALID_PARTICIPATION_STATUSES = ["active", "deceased", "homebound", "military", "inactive", "school"] as const;
-
-function isValidParticipationStatus(status: string | null | undefined): status is typeof VALID_PARTICIPATION_STATUSES[number] {
-  if (status === null || status === undefined) return false;
-  const normalizedStatus = status.toLowerCase();
-  return VALID_PARTICIPATION_STATUSES.some((validStatus) => validStatus === normalizedStatus);
-}
 
 export async function GET(request: Request) {
   try {
@@ -114,12 +97,9 @@ export async function POST(request: Request) {
 
     const body = await request.json();
 
-    // Validate required fields
-    if (!body.firstName || !body.lastName) {
-      return NextResponse.json(
-        { error: "First name and last name are required" },
-        { status: 400 },
-      );
+    const { fields, error: fieldError } = parseMemberFields(body, { partial: false });
+    if (fieldError) {
+      return NextResponse.json({ error: fieldError }, { status: 400 });
     }
 
     // Enforce household requirement - all members must belong to a household
@@ -130,17 +110,17 @@ export async function POST(request: Request) {
       );
     }
 
-    // Check email uniqueness if provided (within same church)
-    if (body.email1) {
-      const existingMember = await db
-        .select()
+    // Email must be unique across every member record (it's a database rule)
+    if (fields.email1) {
+      const [emailConflict] = await db
+        .select({ id: members.id })
         .from(members)
-        .where(and(eq(members.email1, body.email1), eq(members.churchId, churchId)))
+        .where(eq(members.email1, fields.email1))
         .limit(1);
 
-      if (existingMember.length > 0) {
+      if (emailConflict) {
         return NextResponse.json(
-          { error: "Email already exists" },
+          { error: "That email is already used by another member record" },
           { status: 400 },
         );
       }
@@ -214,62 +194,14 @@ export async function POST(request: Request) {
       }
     }
 
-    // Sanitize input
-    const sanitizedData = {
-      firstName: sanitizeText(body.firstName),
-      middleName: body.middleName ? sanitizeText(body.middleName) : undefined,
-      lastName: sanitizeText(body.lastName),
-      suffix: body.suffix ? sanitizeText(body.suffix) : undefined,
-      preferredName: body.preferredName ? sanitizeText(body.preferredName) : undefined,
-      maidenName: body.maidenName ? sanitizeText(body.maidenName) : undefined,
-      title: body.title ? sanitizeText(body.title) : undefined,
-      email1: body.email1 ? sanitizeEmail(body.email1) : undefined,
-      email2: body.email2 ? sanitizeEmail(body.email2) : undefined,
-      phoneHome: body.phoneHome ? sanitizeText(body.phoneHome) : undefined,
-      phoneCell1: body.phoneCell1 ? sanitizeText(body.phoneCell1) : undefined,
-      phoneCell2: body.phoneCell2 ? sanitizeText(body.phoneCell2) : undefined,
-      membershipCode: body.membershipCode ? sanitizeText(body.membershipCode) : undefined,
-    };
-
-    // Insert new member
     const [newMember] = await db
       .insert(members)
       .values({
+        ...fields,
+        firstName: fields.firstName!,
+        lastName: fields.lastName!,
         churchId,
-        householdId: householdId,
-        firstName: sanitizedData.firstName,
-        middleName: sanitizedData.middleName,
-        lastName: sanitizedData.lastName,
-        suffix: sanitizedData.suffix,
-        preferredName: sanitizedData.preferredName,
-        maidenName: sanitizedData.maidenName,
-        title: sanitizedData.title,
-        sex: (() => {
-          if (!body.sex) return null;
-          const sexValue = typeof body.sex === "string" ? body.sex.toLowerCase() : null;
-          const validSexValues = ["male", "female", "other"];
-          return sexValue && validSexValues.includes(sexValue) ? sexValue as "male" | "female" | "other" : null;
-        })(),
-        dateOfBirth: body.dateOfBirth ? encrypt(body.dateOfBirth) : null,
-        email1: sanitizedData.email1,
-        email2: sanitizedData.email2,
-        phoneHome: sanitizedData.phoneHome,
-        phoneCell1: sanitizedData.phoneCell1,
-        phoneCell2: sanitizedData.phoneCell2,
-        baptismDate: body.baptismDate || null,
-        confirmationDate: body.confirmationDate || null,
-        weddingAnniversaryDate: body.weddingAnniversaryDate || null,
-        receivedBy: body.receivedBy || null,
-        dateReceived: body.dateReceived || null,
-        removedBy: body.removedBy || null,
-        dateRemoved: body.dateRemoved || null,
-        deceasedDate: body.deceasedDate || null,
-        membershipCode: sanitizedData.membershipCode,
-        envelopeNumber: body.envelopeNumber !== undefined ? body.envelopeNumber : null,
-        participation: isValidParticipationStatus(body.participation)
-          ? body.participation.toLowerCase()
-          : "active",
-        sequence: parseSequence(body.sequence),
+        householdId,
       })
       .returning();
 

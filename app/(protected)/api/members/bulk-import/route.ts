@@ -488,12 +488,12 @@ export async function POST(request: Request) {
           householdId,
         };
 
-        // Check for duplicate email if email1 is provided (within same church)
+        // Email must be unique across every member record (it's a database rule)
         if (memberData.email1) {
           const [existingMember] = await db
-            .select()
+            .select({ id: members.id })
             .from(members)
-            .where(and(eq(members.email1, memberData.email1), eq(members.churchId, churchId)))
+            .where(eq(members.email1, memberData.email1))
             .limit(1);
 
           if (existingMember) {
