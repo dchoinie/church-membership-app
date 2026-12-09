@@ -60,6 +60,10 @@ import { toast } from "sonner";
 import { apiFetch } from "@/lib/api-client";
 import { GivingReportView, type GivingReportData } from "@/components/giving-report-view";
 import { EnvelopeDirectoryView } from "@/components/envelope-directory";
+import {
+  MemberInactivityReportView,
+  type MemberInactivityReport,
+} from "@/components/member-inactivity-report-view";
 
 interface Household {
   id: string;
@@ -138,6 +142,10 @@ export default function ReportsPage() {
   const [envelopeDirectoryIncludeMissing, setEnvelopeDirectoryIncludeMissing] = useState(false);
   const [envelopeDirectoryOpen, setEnvelopeDirectoryOpen] = useState(false);
   const [downloadingEnvelopeDirectory, setDownloadingEnvelopeDirectory] = useState(false);
+  const [inactivityStatuses, setInactivityStatuses] = useState<string[]>(["active"]);
+  const [inactivityAsOf, setInactivityAsOf] = useState("");
+  const [inactivityReport, setInactivityReport] = useState<MemberInactivityReport | null>(null);
+  const [loadingInactivityReport, setLoadingInactivityReport] = useState<"view" | "csv" | null>(null);
   const [generatingMembershipReport, setGeneratingMembershipReport] = useState(false);
   const [generatingCongressionalReport, setGeneratingCongressionalReport] = useState(false);
   const [generatingAttendanceReport, setGeneratingAttendanceReport] = useState(false);
@@ -596,6 +604,41 @@ export default function ReportsPage() {
       setError(error instanceof Error ? error.message : "Failed to generate giving report");
     } finally {
       setViewingGivingReport(false);
+    }
+  };
+
+  const runInactivityReport = async (mode: "view" | "csv") => {
+    setError(null);
+    setSuccess(null);
+    setLoadingInactivityReport(mode);
+
+    try {
+      if (inactivityStatuses.length === 0) {
+        throw new Error("Please select at least one participation status");
+      }
+      const params = new URLSearchParams({
+        participation: inactivityStatuses.join(","),
+        format: mode === "csv" ? "csv" : "json",
+      });
+      if (inactivityAsOf) params.set("asOf", inactivityAsOf);
+      const url = `/api/reports/member-inactivity?${params.toString()}`;
+
+      if (mode === "csv") {
+        await downloadCsv(url, `members-not-attending-${inactivityAsOf || new Date().toISOString().split("T")[0]}.csv`);
+        setSuccess("Members not attending report downloaded successfully!");
+      } else {
+        const response = await fetch(url);
+        if (!response.ok) {
+          const errorData = await response.json().catch(() => ({}));
+          throw new Error(errorData.error || "Failed to generate report");
+        }
+        setInactivityReport((await response.json()) as MemberInactivityReport);
+      }
+    } catch (error) {
+      console.error("Error generating members not attending report:", error);
+      setError(error instanceof Error ? error.message : "Failed to generate report");
+    } finally {
+      setLoadingInactivityReport(null);
     }
   };
 
@@ -1204,6 +1247,85 @@ export default function ReportsPage() {
           </CardContent>
         </Card>
 
+        {/* Members Not Attending Section */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg md:text-xl">
+              <FileTextIcon className="h-4 w-4 md:h-5 md:w-5" />
+              Members Not Attending
+            </CardTitle>
+            <CardDescription className="text-xs md:text-sm">
+              Members who haven&apos;t attended in 6 months, 1 year, 2 years or 5 years, for the elders
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Include Members Who Are</Label>
+              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2">
+                {PARTICIPATION_STATUSES.filter((status) => status.value !== "deceased").map((status) => (
+                  <div key={status.value} className="flex items-center gap-2">
+                    <Checkbox
+                      id={`inactivity-${status.value}`}
+                      checked={inactivityStatuses.includes(status.value)}
+                      onCheckedChange={(checked) =>
+                        setInactivityStatuses((prev) =>
+                          checked === true
+                            ? [...prev, status.value]
+                            : prev.filter((value) => value !== status.value),
+                        )
+                      }
+                    />
+                    <Label htmlFor={`inactivity-${status.value}`} className="font-normal cursor-pointer">
+                      {status.label}
+                    </Label>
+                  </div>
+                ))}
+              </div>
+            </div>
+            <div className="space-y-2">
+              <Label htmlFor="inactivity-as-of">As Of (optional)</Label>
+              <Input
+                id="inactivity-as-of"
+                type="date"
+                value={inactivityAsOf}
+                onChange={(e) => setInactivityAsOf(e.target.value)}
+              />
+              <p className="text-xs text-muted-foreground">Leave blank for today, or pick the end of the quarter.</p>
+            </div>
+            {canViewReports && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="cursor-pointer"
+                  disabled={loadingInactivityReport !== null}
+                  onClick={() => runInactivityReport("view")}
+                >
+                  {loadingInactivityReport === "view" ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <EyeIcon className="mr-2 h-4 w-4" />
+                  )}
+                  View / Print
+                </Button>
+                <Button
+                  type="button"
+                  className="cursor-pointer"
+                  disabled={loadingInactivityReport !== null}
+                  onClick={() => runInactivityReport("csv")}
+                >
+                  {loadingInactivityReport === "csv" ? (
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                  ) : (
+                    <DownloadIcon className="mr-2 h-4 w-4" />
+                  )}
+                  Download CSV
+                </Button>
+              </div>
+            )}
+          </CardContent>
+        </Card>
+
         {/* Congressional Statistics Report Section */}
         <Card>
         <CardHeader>
@@ -1572,6 +1694,14 @@ export default function ReportsPage() {
         }}
         data={givingReportView?.data ?? null}
         subtitle={givingReportView?.subtitle ?? ""}
+      />
+
+      <MemberInactivityReportView
+        open={inactivityReport !== null}
+        onOpenChange={(open) => {
+          if (!open) setInactivityReport(null);
+        }}
+        data={inactivityReport}
       />
 
       <EnvelopeDirectoryView

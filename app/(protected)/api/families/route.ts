@@ -6,7 +6,8 @@ import { household, members } from "@/db/schema";
 import { getAuthContext, requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
-import { sanitizeText } from "@/lib/sanitize"; // Now safe - sanitizeText is lightweight and doesn't require jsdom
+import { sanitizeText } from "@/lib/sanitize";
+import { notGuestOnlyHousehold } from "@/lib/guests"; // Now safe - sanitizeText is lightweight and doesn't require jsdom
 
 /** Escape % and _ for safe use in ilike patterns */
 function escapeIlikePattern(s: string): string {
@@ -63,7 +64,8 @@ export async function GET(request: Request) {
     const offset = (validPage - 1) * validPageSize;
 
     // Build where conditions
-    const conditions: ReturnType<typeof eq>[] = [eq(household.churchId, churchId)];
+    // Guest-only households hold visitors tracked for attendance: they aren't member households
+    const conditions: ReturnType<typeof eq>[] = [eq(household.churchId, churchId), notGuestOnlyHousehold];
 
     if (q) {
       const pattern = `%${escapeIlikePattern(q)}%`;

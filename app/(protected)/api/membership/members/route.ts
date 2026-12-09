@@ -6,6 +6,7 @@ import { members, household } from "@/db/schema";
 import { getAuthContext } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decryptMember } from "@/lib/encryption";
+import { notGuestMember } from "@/lib/guests";
 
 const VALID_PARTICIPATION = ["active", "deceased", "homebound", "military", "inactive", "school"] as const;
 const VALID_SEX = ["male", "female", "other"] as const;
@@ -47,7 +48,7 @@ export async function GET(request: Request) {
     const offset = (validPage - 1) * validPageSize;
 
     // Build where conditions
-    const conditions: ReturnType<typeof eq>[] = [eq(members.churchId, churchId)];
+    const conditions: ReturnType<typeof eq>[] = [eq(members.churchId, churchId), notGuestMember];
 
     if (q) {
       const pattern = `%${escapeIlikePattern(q)}%`;

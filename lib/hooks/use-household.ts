@@ -16,6 +16,7 @@ export interface HouseholdMember {
   envelopeNumber?: number | null;
   dateOfBirth?: string | null;
   sex?: string | null;
+  sequence?: string | null;
 }
 
 export interface Household {

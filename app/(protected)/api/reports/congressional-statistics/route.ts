@@ -6,6 +6,7 @@ import { members, services, attendance } from "@/db/schema";
 import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decrypt } from "@/lib/encryption";
+import { GUEST_MEMBERSHIP_CODE, notGuestMember } from "@/lib/guests";
 
 // Helper function to escape CSV values
 function escapeCsvValue(value: string | number | null | undefined): string {
@@ -74,7 +75,7 @@ export async function GET(request: Request) {
     const totalBaptizedResult = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(members)
-      .where(and(eq(members.churchId, churchId), isNotNull(members.baptismDate)));
+      .where(and(eq(members.churchId, churchId), notGuestMember, isNotNull(members.baptismDate)));
 
     const totalBaptizedMembership = totalBaptizedResult[0]?.count || 0;
 
@@ -88,7 +89,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId),
+          eq(members.churchId, churchId), notGuestMember,
           isNotNull(members.baptismDate),
           gte(members.baptismDate, startDate),
           lte(members.baptismDate, endDate)
@@ -116,7 +117,7 @@ export async function GET(request: Request) {
     const totalConfirmedResult = await db
       .select({ count: sql<number>`count(*)::int` })
       .from(members)
-      .where(and(eq(members.churchId, churchId), isNotNull(members.confirmationDate)));
+      .where(and(eq(members.churchId, churchId), notGuestMember, isNotNull(members.confirmationDate)));
 
     const totalConfirmedMembership = totalConfirmedResult[0]?.count || 0;
 
@@ -130,7 +131,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId),
+          eq(members.churchId, churchId), notGuestMember,
           isNotNull(members.confirmationDate),
           gte(members.confirmationDate, startDate),
           lte(members.confirmationDate, endDate)
@@ -160,7 +161,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId),
+          eq(members.churchId, churchId), notGuestMember,
           isNotNull(members.deceasedDate),
           gte(members.deceasedDate, startDate),
           lte(members.deceasedDate, endDate)
@@ -172,7 +173,7 @@ export async function GET(request: Request) {
       .from(members)
       .where(
         and(
-          eq(members.churchId, churchId),
+          eq(members.churchId, churchId), notGuestMember,
           isNotNull(members.dateRemoved),
           gte(members.dateRemoved, startDate),
           lte(members.dateRemoved, endDate)
@@ -188,6 +189,7 @@ export async function GET(request: Request) {
       .from(services)
       .where(
         and(
+          eq(services.churchId, churchId),
           eq(services.serviceType, "divine_service"),
           gte(services.serviceDate, startDate),
           lte(services.serviceDate, endDate)
@@ -201,8 +203,10 @@ export async function GET(request: Request) {
       .select({ count: sql<number>`count(*)::int` })
       .from(attendance)
       .innerJoin(services, eq(attendance.serviceId, services.id))
+      .innerJoin(members, eq(attendance.memberId, members.id))
       .where(
         and(
+          eq(services.churchId, churchId),
           eq(services.serviceType, "divine_service"),
           gte(services.serviceDate, startDate),
           lte(services.serviceDate, endDate),
@@ -212,13 +216,33 @@ export async function GET(request: Request) {
 
     const totalDivineServiceAttendance = totalDivineServiceAttendanceResult[0]?.count || 0;
 
+    // Guests (visitors) who attended those services
+    const guestDivineServiceAttendanceResult = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(attendance)
+      .innerJoin(services, eq(attendance.serviceId, services.id))
+      .innerJoin(members, eq(attendance.memberId, members.id))
+      .where(
+        and(
+          eq(services.churchId, churchId),
+          eq(services.serviceType, "divine_service"),
+          gte(services.serviceDate, startDate),
+          lte(services.serviceDate, endDate),
+          eq(attendance.attended, true),
+          eq(members.membershipCode, GUEST_MEMBERSHIP_CODE)
+        )
+      );
+
+    const guestDivineServiceAttendance = guestDivineServiceAttendanceResult[0]?.count || 0;
+
     const weeklyChurchAttendance = divineServiceCount > 0
       ? Math.round((totalDivineServiceAttendance / divineServiceCount) * 100) / 100
       : 0;
 
-    // 7. Average visitors per service - removed as "visitor" status no longer exists
-    // (visitor status was consolidated into "active")
-    const averageVisitorsPerService = 0;
+    // 7. Average visitors per service: guests recorded on the attendance form
+    const averageVisitorsPerService = divineServiceCount > 0
+      ? Math.round((guestDivineServiceAttendance / divineServiceCount) * 100) / 100
+      : 0;
 
     // Generate CSV
     const csvRows = [

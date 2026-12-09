@@ -210,7 +210,7 @@ export async function PUT(
         preferredName: sanitizedData.preferredName,
         maidenName: sanitizedData.maidenName,
         title: sanitizedData.title,
-        sex: body.sex !== undefined ? body.sex : existingMember.sex,
+        sex: body.sex !== undefined ? (body.sex || null) : existingMember.sex,
         dateOfBirth:
           body.dateOfBirth !== undefined
             ? (body.dateOfBirth ? encrypt(body.dateOfBirth) : null)
@@ -220,14 +220,14 @@ export async function PUT(
         phoneHome: sanitizedData.phoneHome,
         phoneCell1: sanitizedData.phoneCell1,
         phoneCell2: sanitizedData.phoneCell2,
-        baptismDate: body.baptismDate !== undefined ? body.baptismDate : existingMember.baptismDate,
-        confirmationDate: body.confirmationDate !== undefined ? body.confirmationDate : existingMember.confirmationDate,
-        weddingAnniversaryDate: body.weddingAnniversaryDate !== undefined ? body.weddingAnniversaryDate : existingMember.weddingAnniversaryDate,
-        receivedBy: body.receivedBy !== undefined ? body.receivedBy : existingMember.receivedBy,
-        dateReceived: body.dateReceived !== undefined ? body.dateReceived : existingMember.dateReceived,
-        removedBy: body.removedBy !== undefined ? body.removedBy : existingMember.removedBy,
-        dateRemoved: body.dateRemoved !== undefined ? body.dateRemoved : existingMember.dateRemoved,
-        deceasedDate: body.deceasedDate !== undefined ? body.deceasedDate : existingMember.deceasedDate,
+        baptismDate: body.baptismDate !== undefined ? (body.baptismDate || null) : existingMember.baptismDate,
+        confirmationDate: body.confirmationDate !== undefined ? (body.confirmationDate || null) : existingMember.confirmationDate,
+        weddingAnniversaryDate: body.weddingAnniversaryDate !== undefined ? (body.weddingAnniversaryDate || null) : existingMember.weddingAnniversaryDate,
+        receivedBy: body.receivedBy !== undefined ? (body.receivedBy || null) : existingMember.receivedBy,
+        dateReceived: body.dateReceived !== undefined ? (body.dateReceived || null) : existingMember.dateReceived,
+        removedBy: body.removedBy !== undefined ? (body.removedBy || null) : existingMember.removedBy,
+        dateRemoved: body.dateRemoved !== undefined ? (body.dateRemoved || null) : existingMember.dateRemoved,
+        deceasedDate: body.deceasedDate !== undefined ? (body.deceasedDate || null) : existingMember.deceasedDate,
         membershipCode: sanitizedData.membershipCode,
         envelopeNumber: body.envelopeNumber !== undefined ? body.envelopeNumber : existingMember.envelopeNumber,
         participation: body.participation !== undefined
@@ -235,7 +235,13 @@ export async function PUT(
               ? body.participation.toLowerCase()
               : existingMember.participation)
           : existingMember.participation,
-        sequence: body.sequence !== undefined ? body.sequence : existingMember.sequence,
+        // "" or an unknown value clears the role rather than failing the whole save
+        sequence:
+          body.sequence !== undefined
+            ? (["head_of_house", "spouse", "child"].includes(body.sequence)
+                ? (body.sequence as "head_of_house" | "spouse" | "child")
+                : null)
+            : existingMember.sequence,
       })
       .where(eq(members.id, id))
       .returning();

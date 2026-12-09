@@ -90,3 +90,25 @@ export function useHouseholds(page = 1, pageSize = 50, filters?: HouseholdFilter
     mutate,
   };
 }
+
+/**
+ * Every household in the church (not paginated), for household pickers.
+ * Guest-only households are not included.
+ */
+export function useHouseholdOptions() {
+  const { data, error, isLoading, mutate } = useSWR<HouseholdsResponse>(
+    "/api/families/options",
+    fetcher,
+    {
+      revalidateOnFocus: true,
+      revalidateOnReconnect: true,
+    }
+  );
+
+  return {
+    households: data?.households ?? [],
+    isLoading,
+    error,
+    mutate,
+  };
+}

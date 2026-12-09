@@ -7,7 +7,7 @@ import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { useHousehold, type HouseholdMember } from "@/lib/hooks/use-household";
-import { useHouseholds } from "@/lib/hooks/use-households";
+import { useHouseholdOptions } from "@/lib/hooks/use-households";
 import { apiFetch } from "@/lib/api-client";
 import {
   ArrowLeftIcon,
@@ -116,6 +116,8 @@ interface MemberFormData {
   phoneCell2: string;
   baptismDate: string;
   confirmationDate: string;
+  weddingAnniversaryDate: string;
+  sequence: string;
   receivedBy: string;
   dateReceived: string;
   removedBy: string;
@@ -155,7 +157,7 @@ export default function HouseholdViewPage({
   const [householdId, setHouseholdId] = useState<string>("");
 
   const { household, members, isLoading: loading, mutate: mutateHousehold } = useHousehold(householdId || null);
-  const { households: allHouseholdsRaw, mutate: mutateHouseholds } = useHouseholds(1, 1000);
+  const { households: allHouseholdsRaw, mutate: mutateHouseholds } = useHouseholdOptions();
   const allHouseholds = allHouseholdsRaw as HouseholdOption[];
   const [addMemberDialogOpen, setAddMemberDialogOpen] = useState(false);
   const [addMemberLoading, setAddMemberLoading] = useState(false);
@@ -195,6 +197,8 @@ export default function HouseholdViewPage({
       phoneCell2: "",
       baptismDate: "",
       confirmationDate: "",
+      weddingAnniversaryDate: "",
+      sequence: "",
       receivedBy: "",
       dateReceived: "",
       removedBy: "",
@@ -352,6 +356,7 @@ export default function HouseholdViewPage({
         method: "POST",
         body: JSON.stringify({
           ...data,
+          sequence: data.sequence || null,
           householdId: householdId,
           envelopeNumber: data.envelopeNumber ? parseInt(data.envelopeNumber, 10) : null,
         }),
@@ -755,6 +760,47 @@ export default function HouseholdViewPage({
                       render={({ field }) => (
                         <FormItem>
                           <FormLabel>Confirmation Date</FormLabel>
+                          <FormControl>
+                            <Input
+                              type="date"
+                              {...field}
+                              value={formatDateInput(field.value)}
+                            />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <div className="grid grid-cols-2 gap-4">
+                    <FormField
+                      control={memberForm.control}
+                      name="sequence"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Role in Household</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select role" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="head_of_house">Head of House</SelectItem>
+                              <SelectItem value="spouse">Spouse</SelectItem>
+                              <SelectItem value="child">Child</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={memberForm.control}
+                      name="weddingAnniversaryDate"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Wedding Anniversary</FormLabel>
                           <FormControl>
                             <Input
                               type="date"

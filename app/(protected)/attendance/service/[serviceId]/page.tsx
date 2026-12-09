@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useRef } from "react";
+import { Fragment, useState, useEffect, useRef } from "react";
 import { useSWRConfig } from "swr";
 import { useParams, useRouter, useSearchParams } from "next/navigation";
 import { format } from "date-fns";
@@ -568,9 +568,17 @@ export default function ServiceAttendancePage() {
                           </TableRow>
                         </TableHeader>
                         <TableBody>
-                          {members.map((member) => (
-                            <TableRow key={member.id}>
-                              <TableCell className="font-medium">
+                          {members.map((member, index) => (
+                            <Fragment key={member.id}>
+                            {(index === 0 || members[index - 1].householdKey !== member.householdKey) && (
+                              <TableRow className="bg-muted/40 hover:bg-muted/40">
+                                <TableCell colSpan={3} className="py-1 text-xs font-semibold text-muted-foreground">
+                                  {member.householdLabel}
+                                </TableCell>
+                              </TableRow>
+                            )}
+                            <TableRow>
+                              <TableCell className="font-medium pl-6">
                                 {member.firstName} {member.lastName}
                               </TableCell>
                               <TableCell className="text-center">
@@ -592,6 +600,7 @@ export default function ServiceAttendancePage() {
                                 />
                               </TableCell>
                             </TableRow>
+                            </Fragment>
                           ))}
                         </TableBody>
                       </Table>

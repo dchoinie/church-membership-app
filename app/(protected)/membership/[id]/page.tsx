@@ -10,7 +10,8 @@ import Link from "next/link";
 import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { useMember } from "@/lib/hooks/use-member";
-import { useHouseholds } from "@/lib/hooks/use-households";
+import { useHouseholdOptions } from "@/lib/hooks/use-households";
+import { MemberRecordPrint } from "@/components/member-record-print";
 import { apiFetch } from "@/lib/api-client";
 
 import { Button } from "@/components/ui/button";
@@ -166,7 +167,8 @@ export default function MemberDetailPage({
   const [isSaving, setIsSaving] = useState(false);
 
   const { member, isLoading: loading, mutate: mutateMember } = useMember(memberId || null);
-  const { households } = useHouseholds(1, 1000);
+  // All households (the paginated list stops at 100, which left some members' household blank)
+  const { households } = useHouseholdOptions();
 
   const form = useForm<MemberFormData>({
     defaultValues: {
@@ -421,6 +423,7 @@ export default function MemberDetailPage({
           <div className="flex gap-2">
             {!isEditMode ? (
               <>
+                <MemberRecordPrint member={member} />
                 <Button asChild variant="outline">
                   <Link href={`/membership/${memberId}?edit=true`}>
                     <PencilIcon className="mr-2 h-4 w-4" />

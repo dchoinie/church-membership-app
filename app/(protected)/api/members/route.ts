@@ -9,6 +9,17 @@ import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
 import { sanitizeText, sanitizeEmail } from "@/lib/sanitize";
 import { encrypt, decryptMember } from "@/lib/encryption";
+import { GUEST_HOUSEHOLD_NAME, GUEST_MEMBERSHIP_CODE } from "@/lib/guests";
+import { notGuestMember } from "@/lib/guests";
+
+const VALID_SEQUENCES = ["head_of_house", "spouse", "child"] as const;
+
+/** Role in household, or null when missing or not a known role */
+function parseSequence(value: unknown): typeof VALID_SEQUENCES[number] | null {
+  return typeof value === "string" && (VALID_SEQUENCES as readonly string[]).includes(value)
+    ? (value as typeof VALID_SEQUENCES[number])
+    : null;
+}
 
 const VALID_PARTICIPATION_STATUSES = ["active", "deceased", "homebound", "military", "inactive", "school"] as const;
 
@@ -36,7 +47,7 @@ export async function GET(request: Request) {
     const [totalResult] = await db
       .select({ count: count() })
       .from(members)
-      .where(eq(members.churchId, churchId));
+      .where(and(eq(members.churchId, churchId), notGuestMember));
     const total = totalResult.count;
     const totalPages = Math.ceil(total / validPageSize);
 
@@ -73,7 +84,7 @@ export async function GET(request: Request) {
         updatedAt: members.updatedAt,
       })
       .from(members)
-      .where(eq(members.churchId, churchId))
+      .where(and(eq(members.churchId, churchId), notGuestMember))
       .orderBy(asc(members.lastName), asc(members.firstName), asc(members.id))
       .limit(validPageSize)
       .offset(offset);
@@ -135,10 +146,46 @@ export async function POST(request: Request) {
       }
     }
 
+    const isGuestRecord = body.membershipCode === GUEST_MEMBERSHIP_CODE;
+
+    // Guests don't count toward the plan's member limit. Check before creating any household,
+    // so a rejected member doesn't leave an empty household behind.
+    if (!isGuestRecord) {
+      const limitCheck = await checkMemberLimit(churchId, 1);
+      if (!limitCheck.allowed) {
+        const planName = limitCheck.plan === "premium" ? "Premium" : "Basic";
+        const limitText = limitCheck.limit === Infinity ? "unlimited" : limitCheck.limit.toString();
+        return NextResponse.json(
+          {
+            error: `Member limit reached. Your ${planName} plan allows up to ${limitText} members. Upgrade to Premium for unlimited members.`,
+          },
+          { status: 403 },
+        );
+      }
+    }
+
     let householdId = body.householdId || null;
 
-    // If creating a new household, create it first
-    if (body.createNewHousehold) {
+    // All guests share one "Guests" household instead of getting a new household each
+    if (isGuestRecord && body.createNewHousehold) {
+      const [guestHousehold] = await db
+        .select({ id: household.id })
+        .from(household)
+        .where(and(eq(household.churchId, churchId), eq(household.name, GUEST_HOUSEHOLD_NAME)))
+        .orderBy(asc(household.createdAt))
+        .limit(1);
+
+      if (guestHousehold) {
+        householdId = guestHousehold.id;
+      } else {
+        const [newGuestHousehold] = await db
+          .insert(household)
+          .values({ churchId, name: GUEST_HOUSEHOLD_NAME, type: "other" })
+          .returning();
+        householdId = newGuestHousehold.id;
+      }
+    } else if (body.createNewHousehold) {
+      // If creating a new household, create it first
       const [newHousehold] = await db
         .insert(household)
         .values({
@@ -165,19 +212,6 @@ export async function POST(request: Request) {
           { status: 400 },
         );
       }
-    }
-
-    // Check member limit before inserting
-    const limitCheck = await checkMemberLimit(churchId, 1);
-    if (!limitCheck.allowed) {
-      const planName = limitCheck.plan === "premium" ? "Premium" : "Basic";
-      const limitText = limitCheck.limit === Infinity ? "unlimited" : limitCheck.limit.toString();
-      return NextResponse.json(
-        {
-          error: `Member limit reached. Your ${planName} plan allows up to ${limitText} members. Upgrade to Premium for unlimited members.`,
-        },
-        { status: 403 },
-      );
     }
 
     // Sanitize input
@@ -235,6 +269,7 @@ export async function POST(request: Request) {
         participation: isValidParticipationStatus(body.participation)
           ? body.participation.toLowerCase()
           : "active",
+        sequence: parseSequence(body.sequence),
       })
       .returning();
 

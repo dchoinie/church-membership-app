@@ -6,6 +6,7 @@ import { members, household } from "@/db/schema";
 import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decryptMember } from "@/lib/encryption";
+import { notGuestMember } from "@/lib/guests";
 
 // Helper function to escape CSV values
 function escapeCsvValue(value: string | null | undefined): string {
@@ -83,7 +84,7 @@ export async function GET(request: Request) {
     }
 
     // Always generate member report (grouped by household)
-    const conditions = [eq(members.churchId, churchId)];
+    const conditions = [eq(members.churchId, churchId), notGuestMember];
 
     if (participationStatuses.length > 0) {
       conditions.push(inArray(members.participation, participationStatuses as typeof VALID_PARTICIPATION_STATUSES[number][]));

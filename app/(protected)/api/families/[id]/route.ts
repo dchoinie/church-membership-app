@@ -44,6 +44,7 @@ export async function GET(
         envelopeNumber: members.envelopeNumber,
         dateOfBirth: members.dateOfBirth,
         sex: members.sex,
+        sequence: members.sequence,
       })
       .from(members)
       .where(and(eq(members.householdId, id), eq(members.churchId, churchId)));

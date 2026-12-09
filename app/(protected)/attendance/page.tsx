@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { Fragment, useState, useEffect } from "react";
 import { useSWRConfig } from "swr";
 import { useForm } from "react-hook-form";
 import { format } from "date-fns";
@@ -741,9 +741,17 @@ export default function AttendancePage() {
                         </TableCell>
                       </TableRow>
                     ) : (
-                      members.map((member) => (
-                        <TableRow key={member.id}>
-                          <TableCell className="font-medium">
+                      members.map((member, index) => (
+                        <Fragment key={member.id}>
+                        {(index === 0 || members[index - 1].householdKey !== member.householdKey) && (
+                          <TableRow className="bg-muted/40 hover:bg-muted/40">
+                            <TableCell colSpan={3} className="py-1 text-xs font-semibold text-muted-foreground">
+                              {member.householdLabel}
+                            </TableCell>
+                          </TableRow>
+                        )}
+                        <TableRow>
+                          <TableCell className="font-medium pl-6">
                             {member.firstName} {member.lastName}
                           </TableCell>
                           <TableCell className="text-center">
@@ -765,6 +773,7 @@ export default function AttendancePage() {
                             />
                           </TableCell>
                         </TableRow>
+                        </Fragment>
                       ))
                     )}
                   </TableBody>

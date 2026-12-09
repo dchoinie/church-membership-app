@@ -6,6 +6,9 @@ export interface AttendanceMember {
   id: string;
   firstName: string;
   lastName: string;
+  /** Members come grouped by household; this changes where a new household starts */
+  householdKey: string;
+  householdLabel: string;
 }
 
 interface AttendanceMembersResponse {
