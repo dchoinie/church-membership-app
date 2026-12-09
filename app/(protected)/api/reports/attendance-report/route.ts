@@ -3,7 +3,7 @@ import { eq, and, gte, lte, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { attendance, services, members } from "@/db/schema";
-import { getAuthContext } from "@/lib/api-helpers";
+import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 
 // Helper function to escape CSV values
@@ -38,8 +38,8 @@ function generateCsv(rows: Array<Record<string, string | null>>, headers?: strin
 
 export async function GET(request: Request) {
   try {
-    // Allow all authenticated users to view reports
-    const { churchId } = await getAuthContext(request);
+    // Reports are limited to admins and report viewers
+    const { churchId } = await requirePermission("reports_view", request);
 
     // Parse query parameters
     const { searchParams } = new URL(request.url);

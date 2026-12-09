@@ -26,10 +26,12 @@ npm run test:e2e:debug
 |------|-------|
 | `smoke.spec.ts` | Root page load, sign-in modal |
 | `auth-flow.spec.ts` | Forgot password form, verified email param |
+| `giving-envelope-dropdown.spec.ts` | Giving entry lists every envelope number (signed-in, read-only; skipped unless the `E2E_*` variables below are set) |
 
 ## Environment Variables
 
 - `BETTER_AUTH_SECRET` - Auth (for forgot password flow)
+- `E2E_CHURCH_SUBDOMAIN`, `E2E_GIVING_EMAIL`, `E2E_GIVING_PASSWORD` - Signed-in giving test: a church subdomain (opened as `http://<subdomain>.lvh.me:3000`) and an account that can edit giving and is exempt from 2FA. Use a test or staging database, not production.
 
 ## Debugging
 

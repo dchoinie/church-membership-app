@@ -4,7 +4,7 @@ import { useState, useEffect } from "react";
 import useSWR from "swr";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
-import { DownloadIcon, FileTextIcon, Loader2 } from "lucide-react";
+import { DownloadIcon, EyeIcon, FileTextIcon, Loader2 } from "lucide-react";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 
 import { Button } from "@/components/ui/button";
@@ -58,6 +58,8 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { apiFetch } from "@/lib/api-client";
+import { GivingReportView, type GivingReportData } from "@/components/giving-report-view";
+import { EnvelopeDirectoryView } from "@/components/envelope-directory";
 
 interface Household {
   id: string;
@@ -71,6 +73,9 @@ interface GivingReportFormData {
   dateRange: string;
   startDate: string;
   endDate: string;
+  // "totals": one row per service. "detailed": one row per gift, for checking against the counters' sheets.
+  reportType: "totals" | "detailed";
+  includeNames: boolean;
 }
 
 interface MembershipReportFormData {
@@ -114,7 +119,7 @@ interface Statement {
 
 export default function ReportsPage() {
   const router = useRouter();
-  const { canViewReports } = usePermissions();
+  const { canViewReports, canViewGivingDetails } = usePermissions();
 
   const reportsHouseholdsFetcher = async (url: string) => {
     const res = await fetch(url);
@@ -127,6 +132,12 @@ export default function ReportsPage() {
     reportsHouseholdsFetcher
   );
   const [generatingGivingReport, setGeneratingGivingReport] = useState(false);
+  const [viewingGivingReport, setViewingGivingReport] = useState(false);
+  const [givingReportView, setGivingReportView] = useState<{ data: GivingReportData; subtitle: string } | null>(null);
+  const [envelopeDirectorySort, setEnvelopeDirectorySort] = useState<"name" | "envelope">("name");
+  const [envelopeDirectoryIncludeMissing, setEnvelopeDirectoryIncludeMissing] = useState(false);
+  const [envelopeDirectoryOpen, setEnvelopeDirectoryOpen] = useState(false);
+  const [downloadingEnvelopeDirectory, setDownloadingEnvelopeDirectory] = useState(false);
   const [generatingMembershipReport, setGeneratingMembershipReport] = useState(false);
   const [generatingCongressionalReport, setGeneratingCongressionalReport] = useState(false);
   const [generatingAttendanceReport, setGeneratingAttendanceReport] = useState(false);
@@ -152,6 +163,8 @@ export default function ReportsPage() {
       dateRange: "year-to-date",
       startDate: "",
       endDate: "",
+      reportType: "totals",
+      includeNames: false,
     },
   });
 
@@ -192,6 +205,7 @@ export default function ReportsPage() {
   });
 
   const selectedDateRange = givingForm.watch("dateRange");
+  const selectedGivingReportType = givingForm.watch("reportType");
   const selectedCongressionalDateRange = congressionalForm.watch("dateRange");
   const selectedAttendanceDateRange = attendanceForm.watch("dateRange");
 
@@ -530,31 +544,97 @@ export default function ReportsPage() {
     }
   };
 
+  // Build the giving report query from the form, validating the date range
+  const buildGivingReportParams = (data: GivingReportFormData, responseFormat: "csv" | "json") => {
+    const startDate = data.startDate || givingForm.getValues("startDate");
+    const endDate = data.endDate || givingForm.getValues("endDate");
+
+    if (!startDate || !endDate) {
+      throw new Error("Please select a date range");
+    }
+
+    if (new Date(startDate) > new Date(endDate)) {
+      throw new Error("Start date must be before or equal to end date");
+    }
+
+    const params = new URLSearchParams({
+      startDate,
+      endDate,
+      format: responseFormat,
+      detail: data.reportType,
+    });
+    if (data.reportType === "detailed" && data.includeNames && canViewGivingDetails) {
+      params.set("includeNames", "true");
+    }
+    return { params, startDate, endDate };
+  };
+
+  const onViewGivingReport = async () => {
+    setError(null);
+    setSuccess(null);
+    setViewingGivingReport(true);
+
+    try {
+      const data = givingForm.getValues();
+      const { params, startDate, endDate } = buildGivingReportParams(data, "json");
+      const response = await fetch(`/api/reports/giving?${params.toString()}`);
+      if (!response.ok) {
+        const errorData = await response.json().catch(() => ({}));
+        throw new Error(errorData.error || "Failed to generate report");
+      }
+      const reportData = (await response.json()) as GivingReportData;
+      const formatLocal = (date: string) => {
+        const [y, m, d] = date.split("-").map((part) => parseInt(part, 10));
+        return new Date(y, m - 1, d).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+      };
+      setGivingReportView({
+        data: reportData,
+        subtitle: `${formatLocal(startDate)} – ${formatLocal(endDate)}`,
+      });
+    } catch (error) {
+      console.error("Error viewing giving report:", error);
+      setError(error instanceof Error ? error.message : "Failed to generate giving report");
+    } finally {
+      setViewingGivingReport(false);
+    }
+  };
+
+  const onDownloadEnvelopeDirectory = async () => {
+    setError(null);
+    setSuccess(null);
+    setDownloadingEnvelopeDirectory(true);
+
+    try {
+      const params = new URLSearchParams({
+        format: "csv",
+        sort: envelopeDirectorySort,
+        includeMissing: envelopeDirectoryIncludeMissing ? "true" : "false",
+      });
+      await downloadCsv(
+        `/api/reports/envelope-directory?${params.toString()}`,
+        `envelope-directory-${new Date().toISOString().split("T")[0]}.csv`,
+      );
+      setSuccess("Envelope directory downloaded successfully!");
+    } catch (error) {
+      console.error("Error downloading envelope directory:", error);
+      setError(error instanceof Error ? error.message : "Failed to download envelope directory");
+    } finally {
+      setDownloadingEnvelopeDirectory(false);
+    }
+  };
+
   const onGivingReportSubmit = async (data: GivingReportFormData) => {
     setError(null);
     setSuccess(null);
     setGeneratingGivingReport(true);
 
     try {
-      const startDate = data.startDate || givingForm.getValues("startDate");
-      const endDate = data.endDate || givingForm.getValues("endDate");
-
-      if (!startDate || !endDate) {
-        throw new Error("Please select a date range");
-      }
-
-      if (new Date(startDate) > new Date(endDate)) {
-        throw new Error("Start date must be before or equal to end date");
-      }
-
-      const params = new URLSearchParams({
-        startDate,
-        endDate,
-        format: "csv",
-      });
+      const { params } = buildGivingReportParams(data, "csv");
 
       const url = `/api/reports/giving?${params.toString()}`;
-      const filename = `giving-report-by-service-${new Date().toISOString().split("T")[0]}.csv`;
+      const filename = data.reportType === "detailed"
+        ? `giving-report-detailed-${new Date().toISOString().split("T")[0]}.csv`
+        : `giving-report-by-service-${new Date().toISOString().split("T")[0]}.csv`;
 
       await downloadCsv(url, filename);
       setSuccess("Giving report generated successfully!");
@@ -710,7 +790,7 @@ export default function ReportsPage() {
             Giving Reports
           </CardTitle>
           <CardDescription className="text-xs md:text-sm">
-            Generate reports of total giving broken down by service and giving category for the selected time period
+            Giving by category for the selected time period: totals per service, or every gift by envelope number to check against the counters&apos; sheets
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -772,9 +852,144 @@ export default function ReportsPage() {
                 </div>
               )}
 
+              <FormField
+                control={givingForm.control}
+                name="reportType"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Report Type</FormLabel>
+                    <Select onValueChange={field.onChange} value={field.value}>
+                      <FormControl>
+                        <SelectTrigger>
+                          <SelectValue placeholder="Select report type" />
+                        </SelectTrigger>
+                      </FormControl>
+                      <SelectContent>
+                        <SelectItem value="totals">Totals only (one line per service)</SelectItem>
+                        <SelectItem value="detailed">Detailed (every gift by envelope #)</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+
+              {selectedGivingReportType === "detailed" && canViewGivingDetails && (
+                <FormField
+                  control={givingForm.control}
+                  name="includeNames"
+                  render={({ field }) => (
+                    <FormItem className="flex flex-row items-center gap-2 space-y-0">
+                      <FormControl>
+                        <Checkbox
+                          checked={field.value}
+                          onCheckedChange={(checked) => field.onChange(checked === true)}
+                        />
+                      </FormControl>
+                      <FormLabel className="font-normal cursor-pointer">
+                        Include donor names (helps spot a wrong envelope number)
+                      </FormLabel>
+                    </FormItem>
+                  )}
+                />
+              )}
+
               {canViewReports && (
-                <Button type="submit" disabled={generatingGivingReport} className="cursor-pointer">
-                  {generatingGivingReport ? (
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={viewingGivingReport || generatingGivingReport}
+                    className="cursor-pointer"
+                    onClick={onViewGivingReport}
+                  >
+                    {viewingGivingReport ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Loading...
+                      </>
+                    ) : (
+                      <>
+                        <EyeIcon className="mr-2 h-4 w-4" />
+                        View on Screen
+                      </>
+                    )}
+                  </Button>
+                  <Button type="submit" disabled={generatingGivingReport || viewingGivingReport} className="cursor-pointer">
+                    {generatingGivingReport ? (
+                      <>
+                        <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        Generating...
+                      </>
+                    ) : (
+                      <>
+                        <DownloadIcon className="mr-2 h-4 w-4" />
+                        Download CSV
+                      </>
+                    )}
+                  </Button>
+                </div>
+              )}
+            </form>
+          </Form>
+        </CardContent>
+      </Card>
+
+        {/* Envelope Directory Section */}
+        <Card>
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg md:text-xl">
+              <FileTextIcon className="h-4 w-4 md:h-5 md:w-5" />
+              Envelope Directory
+            </CardTitle>
+            <CardDescription className="text-xs md:text-sm">
+              All members alphabetically with their envelope numbers, for looking up a giver when the number is missing or they didn&apos;t use their envelope
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            <div className="space-y-2">
+              <Label>Sort By</Label>
+              <Select
+                value={envelopeDirectorySort}
+                onValueChange={(value) => setEnvelopeDirectorySort(value as "name" | "envelope")}
+              >
+                <SelectTrigger>
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="name">Last name (A–Z)</SelectItem>
+                  <SelectItem value="envelope">Envelope number</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+            <div className="flex items-center gap-2">
+              <Checkbox
+                id="envelope-include-missing"
+                checked={envelopeDirectoryIncludeMissing}
+                onCheckedChange={(checked) => setEnvelopeDirectoryIncludeMissing(checked === true)}
+              />
+              <Label htmlFor="envelope-include-missing" className="font-normal cursor-pointer">
+                Include members without an envelope number
+              </Label>
+            </div>
+            {canViewReports && (
+              <div className="flex flex-wrap gap-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  className="cursor-pointer"
+                  onClick={() => setEnvelopeDirectoryOpen(true)}
+                >
+                  <EyeIcon className="mr-2 h-4 w-4" />
+                  View / Print
+                </Button>
+                <Button
+                  type="button"
+                  className="cursor-pointer"
+                  disabled={downloadingEnvelopeDirectory}
+                  onClick={onDownloadEnvelopeDirectory}
+                >
+                  {downloadingEnvelopeDirectory ? (
                     <>
                       <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                       Generating...
@@ -782,15 +997,14 @@ export default function ReportsPage() {
                   ) : (
                     <>
                       <DownloadIcon className="mr-2 h-4 w-4" />
-                      Generate Giving Report
+                      Download CSV
                     </>
                   )}
                 </Button>
-              )}
-            </form>
-          </Form>
-        </CardContent>
-      </Card>
+              </div>
+            )}
+          </CardContent>
+        </Card>
 
         {/* Membership Reports Section */}
         <Card>
@@ -1350,6 +1564,22 @@ export default function ReportsPage() {
           </div>
         </TabsContent>
       </Tabs>
+
+      <GivingReportView
+        open={givingReportView !== null}
+        onOpenChange={(open) => {
+          if (!open) setGivingReportView(null);
+        }}
+        data={givingReportView?.data ?? null}
+        subtitle={givingReportView?.subtitle ?? ""}
+      />
+
+      <EnvelopeDirectoryView
+        open={envelopeDirectoryOpen}
+        onOpenChange={setEnvelopeDirectoryOpen}
+        sort={envelopeDirectorySort}
+        includeMissing={envelopeDirectoryIncludeMissing}
+      />
 
       {/* Delete Confirmation Dialog */}
       <Dialog open={showDeleteDialog} onOpenChange={setShowDeleteDialog}>

@@ -9,6 +9,7 @@ import {
   canEditAttendance,
   canViewReports,
   canViewAnalytics,
+  canViewGivingDetails,
   type SubscriptionPlan,
 } from "@/lib/permissions";
 
@@ -152,7 +153,14 @@ export async function requireAdmin(request: Request): Promise<{
  * Fetches church subscription plan and checks permission based on role and plan
  */
 export async function requirePermission(
-  permission: "members_edit" | "giving_edit" | "attendance_edit" | "reports_view" | "analytics_view",
+  permission:
+    | "members_edit"
+    | "giving_edit"
+    | "attendance_edit"
+    | "reports_view"
+    | "analytics_view"
+    | "giving_details_view"
+    | "envelope_lookup",
   request: Request,
 ): Promise<{
   user: { id: string; email: string; role: string; isSuperAdmin: boolean };
@@ -212,6 +220,15 @@ export async function requirePermission(
     case "analytics_view":
       hasPermission = canViewAnalytics(context.user.role, subscriptionPlan);
       break;
+    case "giving_details_view":
+      hasPermission = canViewGivingDetails(context.user.role, subscriptionPlan);
+      break;
+    case "envelope_lookup":
+      // Names and envelope numbers only (no amounts): counters and report viewers
+      hasPermission =
+        canEditGiving(context.user.role, subscriptionPlan) ||
+        canViewReports(context.user.role, subscriptionPlan);
+      break;
   }
 
   if (!hasPermission) {
@@ -221,6 +238,37 @@ export async function requirePermission(
   return {
     ...context,
     subscriptionPlan,
+  };
+}
+
+/**
+ * Get the auth context plus whether the user may see donor names next to amounts.
+ * Does not throw for users without access: callers should mask donor identity instead.
+ */
+export async function getGivingAccess(request: Request): Promise<{
+  user: { id: string; email: string; role: string; isSuperAdmin: boolean };
+  churchId: string;
+  canViewGivingDetails: boolean;
+}> {
+  const context = await getAuthContext(request);
+
+  if (context.user.isSuperAdmin) {
+    return { ...context, canViewGivingDetails: true };
+  }
+
+  const { db } = await import("@/db");
+  const { churches } = await import("@/db/schema");
+  const { eq } = await import("drizzle-orm");
+
+  const church = await db.query.churches.findFirst({
+    where: eq(churches.id, context.churchId),
+  });
+
+  const subscriptionPlan = (church?.subscriptionPlan || "basic") as SubscriptionPlan;
+
+  return {
+    ...context,
+    canViewGivingDetails: canViewGivingDetails(context.user.role, subscriptionPlan),
   };
 }
 

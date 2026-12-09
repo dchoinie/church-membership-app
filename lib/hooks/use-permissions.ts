@@ -8,6 +8,7 @@ import {
   canEditAttendance,
   canViewReports,
   canViewAnalytics,
+  canViewGivingDetails,
   canManageUsers,
   type SubscriptionPlan,
 } from "@/lib/permissions";
@@ -18,6 +19,7 @@ interface Permissions {
   canEditAttendance: boolean;
   canViewReports: boolean;
   canViewAnalytics: boolean;
+  canViewGivingDetails: boolean;
   canManageUsers: boolean;
   isSuperAdmin: boolean;
   role: string | null;
@@ -133,6 +135,7 @@ export function usePermissions(): Permissions {
     canEditAttendance: canEditAttendance(userRole, plan),
     canViewReports: canViewReports(userRole, plan),
     canViewAnalytics: canViewAnalytics(userRole, plan),
+    canViewGivingDetails: isSuperAdmin || canViewGivingDetails(userRole, plan),
     canManageUsers: canManageUsers(userRole),
     isSuperAdmin,
     role: userRole,

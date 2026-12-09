@@ -107,6 +107,28 @@ export function canViewAnalytics(
 }
 
 /**
+ * Check if user can see who gave what (donor names next to giving amounts).
+ * Other roles can still see giving totals, but donors are shown by envelope number only.
+ */
+export function canViewGivingDetails(
+  role: string,
+  subscriptionPlan: SubscriptionPlan,
+): boolean {
+  // Admin always has access
+  if (role === "admin") return true;
+
+  // Premium plan allows giving_editor and reports_viewer roles
+  if (
+    subscriptionPlan === "premium" &&
+    (role === "giving_editor" || role === "reports_viewer")
+  ) {
+    return true;
+  }
+
+  return false;
+}
+
+/**
  * Check if user can manage other users (admin only)
  */
 export function canManageUsers(role: string): boolean {

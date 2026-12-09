@@ -8,7 +8,6 @@ import { format } from "date-fns";
 import { PlusIcon, UploadIcon, DownloadIcon, FileTextIcon, TableIcon, TrashIcon, SettingsIcon, ArrowRight, File } from "lucide-react";
 import Link from "next/link";
 import { usePermissions } from "@/lib/hooks/use-permissions";
-import { useMembers } from "@/lib/hooks/use-members";
 import { useGivingCategories } from "@/lib/hooks/use-giving-categories";
 import { useServices } from "@/lib/hooks/use-services";
 import { useGiving } from "@/lib/hooks/use-giving";
@@ -59,7 +58,8 @@ import {
   FormLabel,
   FormMessage,
 } from "@/components/ui/form";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { EnvelopeLookup, useEnvelopeDirectory } from "@/components/envelope-directory";
 
 interface Member {
   id: string;
@@ -116,24 +116,15 @@ interface PaginationInfo {
   totalPages: number;
 }
 
-interface MemberWithEnvelope extends Member {
-  envelopeNumber: number | null;
-}
-
 export default function GivingPage() {
   const { mutate: globalMutate } = useSWRConfig();
-  const { canEditGiving, canManageUsers } = usePermissions();
+  const { canEditGiving, canManageUsers, canViewGivingDetails, canViewReports } = usePermissions();
   const [filteredMembers, setFilteredMembers] = useState<Member[]>([]);
   const [currentPage, setCurrentPage] = useState(1);
 
-  const { members: rawMembers } = useMembers({ page: 1, pageSize: 10000 });
-  const allMembers = useMemo(
-    () =>
-      (rawMembers as MemberWithEnvelope[]).filter(
-        (m) => m.envelopeNumber != null
-      ) as MemberWithEnvelope[],
-    [rawMembers]
-  );
+  // Every member with an envelope number. Loaded from the envelope directory, which has no
+  // page-size cap (the members list API returns at most 100 members per request).
+  const { members: allMembers } = useEnvelopeDirectory(canEditGiving, { includeDeceased: true });
   const envelopeNumbers = useMemo(
     () =>
       Array.from(
@@ -1160,6 +1151,20 @@ export default function GivingPage() {
         </div>
       </div>
 
+      {(canEditGiving || canViewReports) && (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-lg md:text-xl">Envelope Lookup</CardTitle>
+            <CardDescription>
+              Find a giver&apos;s envelope number when it&apos;s missing, or check who a number belongs to.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <EnvelopeLookup />
+          </CardContent>
+        </Card>
+      )}
+
       <Card>
         <CardHeader>
           <CardTitle className="text-xl md:text-2xl">Recent Giving Records</CardTitle>
@@ -1179,7 +1184,9 @@ export default function GivingPage() {
                 <Table>
                   <TableHeader>
                     <TableRow>
-                      <TableHead className="text-xs md:text-sm">Member Name</TableHead>
+                      <TableHead className="text-xs md:text-sm">
+                        {canViewGivingDetails ? "Member Name" : "Envelope"}
+                      </TableHead>
                       {categories.map((cat) => (
                         <TableHead key={cat.id} className="text-xs md:text-sm">{cat.name}</TableHead>
                       ))}
@@ -1194,12 +1201,23 @@ export default function GivingPage() {
                     return (
                       <TableRow key={record.id}>
                         <TableCell className="font-medium text-xs md:text-sm">
-                          <Link
-                            href={`/giving/${record.memberId}`}
-                            className="text-primary hover:underline"
-                          >
-                            {record.member.firstName} {record.member.lastName}
-                          </Link>
+                          {record.member.hidden ? (
+                            // Donor names are only shown to roles allowed to see who gave what
+                            <span className="text-muted-foreground">
+                              {record.member.envelopeNumber
+                                ? `Envelope #${record.member.envelopeNumber}`
+                                : record.member.envelopeNumber === 0
+                                  ? "Guest"
+                                  : "No envelope #"}
+                            </span>
+                          ) : (
+                            <Link
+                              href={`/giving/${record.memberId}`}
+                              className="text-primary hover:underline"
+                            >
+                              {record.member.firstName} {record.member.lastName}
+                            </Link>
+                          )}
                         </TableCell>
                         {categories.map((cat) => {
                           const item = record.items?.find(i => i.categoryId === cat.id);

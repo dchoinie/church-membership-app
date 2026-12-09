@@ -3,7 +3,7 @@ import { eq, and, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { members, household } from "@/db/schema";
-import { getAuthContext } from "@/lib/api-helpers";
+import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decryptMember } from "@/lib/encryption";
 
@@ -55,8 +55,8 @@ function isValidParticipationStatus(
 
 export async function GET(request: Request) {
   try {
-    // Allow all authenticated users to view reports
-    const { churchId } = await getAuthContext(request);
+    // Reports are limited to admins and report viewers
+    const { churchId } = await requirePermission("reports_view", request);
 
     // Parse query parameters
     const { searchParams } = new URL(request.url);

@@ -3,18 +3,23 @@ import { eq, desc, count, and } from "drizzle-orm";
 
 import { db } from "@/db";
 import { giving, members, givingItems, givingCategories, services } from "@/db/schema";
-import { getAuthContext, requirePermission } from "@/lib/api-helpers";
+import { getGivingAccess, requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
 import { sanitizeText } from "@/lib/sanitize";
 
 export async function GET(request: Request) {
   try {
-    const { churchId } = await getAuthContext(request);
+    const { churchId, canViewGivingDetails } = await getGivingAccess(request);
 
     // Parse query parameters
     const { searchParams } = new URL(request.url);
     const memberId = searchParams.get("memberId");
+
+    // Filtering by member would reveal one person's giving: only for users who may see donors
+    if (memberId && !canViewGivingDetails) {
+      throw new Error("FORBIDDEN");
+    }
     const page = parseInt(searchParams.get("page") || "1", 10);
     const pageSize = parseInt(searchParams.get("pageSize") || "50", 10);
 
@@ -119,9 +124,26 @@ export async function GET(request: Request) {
           }
         }
 
+        // Users without giving-detail access see the envelope number, never the donor
+        if (!canViewGivingDetails) {
+          return {
+            ...record,
+            memberId: null,
+            notes: null,
+            member: {
+              id: null,
+              firstName: null,
+              lastName: null,
+              envelopeNumber: record.member.envelopeNumber,
+              hidden: true,
+            },
+            items,
+          };
+        }
+
         return {
           ...record,
-          member: finalMember,
+          member: { ...finalMember, envelopeNumber: record.member.envelopeNumber, hidden: false },
           items,
         };
       })

@@ -3,7 +3,7 @@ import { and, gte, lte, eq, sql, isNotNull } from "drizzle-orm";
 
 import { db } from "@/db";
 import { members, services, attendance } from "@/db/schema";
-import { getAuthContext } from "@/lib/api-helpers";
+import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decrypt } from "@/lib/encryption";
 
@@ -52,8 +52,8 @@ function calculateAgeAtDate(birthDate: string | null, targetDate: string): numbe
 
 export async function GET(request: Request) {
   try {
-    // Allow all authenticated users to view reports
-    const { churchId } = await getAuthContext(request);
+    // Reports are limited to admins and report viewers
+    const { churchId } = await requirePermission("reports_view", request);
 
     // Parse query parameters
     const { searchParams } = new URL(request.url);

@@ -3,12 +3,12 @@ import { eq, desc, and, inArray } from "drizzle-orm";
 
 import { db } from "@/db";
 import { giving, members, household, givingItems } from "@/db/schema";
-import { getAuthContext } from "@/lib/api-helpers";
+import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 
 export async function GET(request: Request) {
   try {
-    const { churchId } = await getAuthContext(request);
+    const { churchId } = await requirePermission("giving_details_view", request);
 
     // Get 5 most recent giving records with household name (filtered by churchId)
     const recentGiving = await db

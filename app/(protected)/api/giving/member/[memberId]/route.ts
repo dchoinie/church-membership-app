@@ -3,7 +3,7 @@ import { eq, desc, and } from "drizzle-orm";
 
 import { db } from "@/db";
 import { giving, members, givingItems, givingCategories } from "@/db/schema";
-import { getAuthContext } from "@/lib/api-helpers";
+import { requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { decrypt } from "@/lib/encryption";
 
@@ -12,7 +12,7 @@ export async function GET(
   { params }: { params: Promise<{ memberId: string }> },
 ) {
   try {
-    const { churchId } = await getAuthContext(request);
+    const { churchId } = await requirePermission("giving_details_view", request);
     const { memberId } = await params;
 
     // Get member info and verify it belongs to church

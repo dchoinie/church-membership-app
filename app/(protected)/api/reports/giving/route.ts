@@ -4,7 +4,8 @@ import { format } from "date-fns";
 
 import { db } from "@/db";
 import { giving, members, services, givingItems, givingCategories } from "@/db/schema";
-import { getAuthContext } from "@/lib/api-helpers";
+import { requirePermission } from "@/lib/api-helpers";
+import { canViewGivingDetails } from "@/lib/permissions";
 import { createErrorResponse } from "@/lib/error-handler";
 
 // Helper function to escape CSV values
@@ -39,14 +40,20 @@ function generateCsv(rows: Array<Record<string, string | null>>, headers?: strin
 
 export async function GET(request: Request) {
   try {
-    // Allow all authenticated users to view reports
-    const { churchId } = await getAuthContext(request);
+    // Reports are limited to admins and report viewers
+    const { churchId, user, subscriptionPlan } = await requirePermission("reports_view", request);
 
     // Parse query parameters
     const { searchParams } = new URL(request.url);
     const startDate = searchParams.get("startDate");
     const endDate = searchParams.get("endDate");
     const responseFormat = searchParams.get("format") || "csv";
+    // "totals" (default): one row per service. "detailed": one row per gift, for checking against the counters' sheets.
+    const detail = searchParams.get("detail") === "detailed" ? "detailed" : "totals";
+    // Donor names are optional and only for users allowed to see who gave what
+    const includeNames =
+      searchParams.get("includeNames") === "true" &&
+      (user.isSuperAdmin || canViewGivingDetails(user.role, subscriptionPlan));
 
     // Validate date parameters
     if (!startDate || !endDate) {
@@ -99,6 +106,9 @@ export async function GET(request: Request) {
         id: giving.id,
         serviceId: giving.serviceId,
         dateGiven: giving.dateGiven,
+        envelopeNumber: members.envelopeNumber,
+        firstName: members.firstName,
+        lastName: members.lastName,
       })
       .from(giving)
       .innerJoin(members, eq(giving.memberId, members.id))
@@ -140,8 +150,10 @@ export async function GET(request: Request) {
     // Create a map of giving records by serviceId
     // Records with null serviceId will be grouped separately as "Other"
     const givingByServiceId: Record<string, Array<{ id: string; items: Array<{ categoryId: string; categoryName: string; amount: string }> }>> = {};
+    // Gifts tied to a service outside this date range also count as "Other", so no gift in range is dropped
+    const servicesInRange = new Set(allServices.map(service => service.id));
     givingRecordsRaw.forEach(record => {
-      const serviceKey = record.serviceId || "OTHER";
+      const serviceKey = record.serviceId && servicesInRange.has(record.serviceId) ? record.serviceId : "OTHER";
       if (!givingByServiceId[serviceKey]) {
         givingByServiceId[serviceKey] = [];
       }
@@ -195,6 +207,166 @@ export async function GET(request: Request) {
       const timeStr = service.serviceTime ? ` ${formatTime(service.serviceTime)}` : "";
       return `${dateStr}${timeStr} - ${formatServiceType(service.serviceType)}`;
     };
+
+    if (detail === "detailed") {
+      type DetailRow = {
+        dateGiven: string;
+        envelopeNumber: number | null;
+        name: string | null;
+        categoryTotals: Record<string, number>;
+        total: number;
+      };
+      type DetailGroup = {
+        serviceId: string | null;
+        displayName: string;
+        rows: DetailRow[];
+        subtotals: Record<string, number>;
+        total: number;
+      };
+
+      const emptyTotals = () =>
+        Object.fromEntries(categories.map((cat) => [cat.id, 0])) as Record<string, number>;
+
+      const toRow = (record: typeof givingRecordsRaw[0]): DetailRow => {
+        const categoryTotals = emptyTotals();
+        let total = 0;
+        (itemsByGivingId[record.id] || []).forEach((item) => {
+          const amount = parseFloat(item.amount || "0");
+          categoryTotals[item.categoryId] = (categoryTotals[item.categoryId] || 0) + amount;
+          total += amount;
+        });
+        return {
+          dateGiven: record.dateGiven,
+          envelopeNumber: record.envelopeNumber,
+          name: includeNames ? `${record.lastName}, ${record.firstName}` : null,
+          categoryTotals,
+          total,
+        };
+      };
+
+      // Same order the counters work in: by envelope number, gifts without one last
+      const sortRows = (rows: DetailRow[]) =>
+        rows.sort((a, b) => {
+          if (a.dateGiven !== b.dateGiven) return a.dateGiven.localeCompare(b.dateGiven);
+          const envA = a.envelopeNumber ?? Number.MAX_SAFE_INTEGER;
+          const envB = b.envelopeNumber ?? Number.MAX_SAFE_INTEGER;
+          if (envA !== envB) return envA - envB;
+          return (a.name || "").localeCompare(b.name || "");
+        });
+
+      const buildGroup = (
+        serviceId: string | null,
+        displayName: string,
+        records: typeof givingRecordsRaw,
+      ): DetailGroup => {
+        const rows = sortRows(records.map(toRow));
+        const subtotals = emptyTotals();
+        let total = 0;
+        rows.forEach((row) => {
+          Object.entries(row.categoryTotals).forEach(([categoryId, amount]) => {
+            subtotals[categoryId] = (subtotals[categoryId] || 0) + amount;
+          });
+          total += row.total;
+        });
+        return { serviceId, displayName, rows, subtotals, total };
+      };
+
+      const recordsByService: Record<string, typeof givingRecordsRaw> = {};
+      givingRecordsRaw.forEach((record) => {
+        const key = record.serviceId || "OTHER";
+        (recordsByService[key] ||= []).push(record);
+      });
+
+      const groups: DetailGroup[] = allServices
+        .filter((service) => recordsByService[service.id]?.length)
+        .map((service) => buildGroup(service.id, formatServiceDisplay(service), recordsByService[service.id]));
+
+      // Gifts not tied to a service in this range (no service, or a service outside the dates)
+      const serviceIdsInRange = new Set(allServices.map((service) => service.id));
+      const otherRecords = givingRecordsRaw.filter(
+        (record) => !record.serviceId || !serviceIdsInRange.has(record.serviceId),
+      );
+      if (otherRecords.length > 0) {
+        groups.push(buildGroup(null, "Other (not at a service)", otherRecords));
+      }
+
+      const grandTotals = emptyTotals();
+      let grandTotal = 0;
+      groups.forEach((group) => {
+        Object.entries(group.subtotals).forEach(([categoryId, amount]) => {
+          grandTotals[categoryId] = (grandTotals[categoryId] || 0) + amount;
+        });
+        grandTotal += group.total;
+      });
+
+      const byCategoryName = (totalsById: Record<string, number>) =>
+        Object.fromEntries(categories.map((cat) => [cat.name, (totalsById[cat.id] || 0).toFixed(2)]));
+
+      if (responseFormat === "json") {
+        return NextResponse.json({
+          detail: "detailed",
+          includeNames,
+          categories: categories.map((cat) => cat.name),
+          groups: groups.map((group) => ({
+            serviceId: group.serviceId,
+            displayName: group.displayName,
+            rows: group.rows.map((row) => ({
+              dateGiven: row.dateGiven,
+              envelopeNumber: row.envelopeNumber,
+              name: row.name,
+              categoryTotals: byCategoryName(row.categoryTotals),
+              total: row.total.toFixed(2),
+            })),
+            subtotals: byCategoryName(group.subtotals),
+            total: group.total.toFixed(2),
+          })),
+          totals: { ...byCategoryName(grandTotals), total: grandTotal.toFixed(2) },
+        });
+      }
+
+      const detailHeaders = [
+        "Date",
+        "Service",
+        "Env #",
+        ...(includeNames ? ["Name"] : []),
+        ...categories.map((cat) => cat.name),
+        "Total",
+      ];
+      const labelColumn = includeNames ? "Name" : "Env #";
+      const detailRows: Array<Record<string, string>> = [];
+      groups.forEach((group) => {
+        group.rows.forEach((row) => {
+          detailRows.push({
+            Date: format(parseLocalDate(row.dateGiven), "MMM d, yyyy"),
+            Service: group.displayName,
+            "Env #": row.envelopeNumber !== null ? String(row.envelopeNumber) : "",
+            ...(includeNames ? { Name: row.name || "" } : {}),
+            ...byCategoryName(row.categoryTotals),
+            Total: row.total.toFixed(2),
+          });
+        });
+        detailRows.push({
+          Service: group.displayName,
+          [labelColumn]: "SUBTOTAL",
+          ...byCategoryName(group.subtotals),
+          Total: group.total.toFixed(2),
+        });
+      });
+      detailRows.push({
+        [labelColumn]: "GRAND TOTAL",
+        ...byCategoryName(grandTotals),
+        Total: grandTotal.toFixed(2),
+      });
+
+      const detailCsv = generateCsv(detailRows, detailHeaders);
+      const detailFilename = `giving-report-detailed-${new Date().toISOString().split("T")[0]}.csv`;
+      return new NextResponse(detailCsv, {
+        headers: {
+          "Content-Type": "text/csv",
+          "Content-Disposition": `attachment; filename="${detailFilename}"`,
+        },
+      });
+    }
 
     // Calculate totals for each service by category
     const serviceBreakdown: Array<{

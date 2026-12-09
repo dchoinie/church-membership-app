@@ -24,8 +24,19 @@ export interface GivingRecord {
   };
 }
 
+/**
+ * A record from the church-wide giving list. For users who may not see who gave what,
+ * the donor is hidden: only the envelope number is returned.
+ */
+export interface GivingListRecord extends Omit<GivingRecord, "memberId" | "member"> {
+  memberId: string | null;
+  member:
+    | { id: string; firstName: string; lastName: string; envelopeNumber: number | null; hidden: false }
+    | { id: null; firstName: null; lastName: null; envelopeNumber: number | null; hidden: true };
+}
+
 interface GivingResponse {
-  giving: GivingRecord[];
+  giving: GivingListRecord[];
   pagination: {
     page: number;
     pageSize: number;
