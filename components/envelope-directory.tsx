@@ -43,11 +43,11 @@ export function useEnvelopeDirectory(
     includeMissing: options.includeMissing ? "true" : "false",
     includeDeceased: options.includeDeceased ? "true" : "false",
   });
-  const { data, error, isLoading } = useSWR(
+  const { data, error, isLoading, mutate } = useSWR(
     enabled ? `/api/reports/envelope-directory?${params.toString()}` : null,
     directoryFetcher,
   );
-  return { members: data ?? [], error: error as Error | undefined, isLoading };
+  return { members: data ?? [], error: error as Error | undefined, isLoading, retry: () => mutate() };
 }
 
 const displayFirstName = (member: EnvelopeDirectoryMember) =>
@@ -173,11 +173,13 @@ const PRINT_CSS = `table.envelope-directory { font-size: 13px; } table.envelope-
 
 /**
  * Compact lookup box for the Giving page: type a name to get the envelope number, or a
- * number to get the name.
+ * number to get the name. The member list is loaded the first time the box is used, not
+ * when the page opens, so it isn't part of the page's burst of requests.
  */
 export function EnvelopeLookup() {
   const [search, setSearch] = useState("");
-  const { members, error, isLoading } = useEnvelopeDirectory(true, { includeMissing: true });
+  const [activated, setActivated] = useState(false);
+  const { members, error, isLoading, retry } = useEnvelopeDirectory(activated, { includeMissing: true });
 
   const results = useMemo(
     () => (search.trim() ? members.filter((m) => matchesSearch(m, search)).slice(0, 8) : []),
@@ -189,15 +191,26 @@ export function EnvelopeLookup() {
       <div className="relative">
         <SearchIcon className="absolute left-2.5 top-2.5 h-4 w-4 text-muted-foreground" />
         <Input
-          placeholder={isLoading ? "Loading members..." : "Look up envelope #: type a name or number"}
+          placeholder="Look up envelope #: type a name or number"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onFocus={() => setActivated(true)}
+          onChange={(e) => {
+            setActivated(true);
+            setSearch(e.target.value);
+          }}
           className="pl-8"
-          disabled={isLoading || !!error}
           aria-label="Envelope number lookup"
         />
       </div>
-      {error && <p className="text-sm text-destructive">{error.message}</p>}
+      {isLoading && search.trim() && <p className="text-sm text-muted-foreground px-1">Loading members...</p>}
+      {error && (
+        <p className="text-sm text-destructive px-1">
+          Couldn&apos;t load the member list.{" "}
+          <button type="button" className="underline cursor-pointer" onClick={() => retry()}>
+            Try again
+          </button>
+        </p>
+      )}
       {search.trim() && !isLoading && !error && (
         results.length === 0 ? (
           <p className="text-sm text-muted-foreground px-1">No matching members.</p>

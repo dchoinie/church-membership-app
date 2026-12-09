@@ -52,7 +52,7 @@ function getUpstashLimiters() {
       authLimiter ??
       (authLimiter = new Ratelimit({
         redis,
-        limiter: Ratelimit.fixedWindow(5, "15 m"),
+        limiter: Ratelimit.fixedWindow(10, "15 m"),
         prefix: "@upstash/ratelimit:auth",
         analytics: false,
         timeout: 3000,
@@ -140,7 +140,7 @@ export interface RateLimitConfig {
  */
 export const RATE_LIMITS = {
   AUTH: {
-    maxRequests: 5,
+    maxRequests: 10,
     windowMs: 15 * 60 * 1000, // 15 minutes
     type: "auth" as const,
   },
