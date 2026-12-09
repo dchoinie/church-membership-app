@@ -631,7 +631,9 @@ export default function MemberDetailPage({
                   )} />
                   <FormField control={form.control} name="householdId" render={({ field }) => (
                     <FormItem><FormLabel>Household *</FormLabel>
-                      <Select onValueChange={field.onChange} value={field.value}>
+                      {/* Ignore the empty value the Select reports while the household list is still loading:
+                         it would wipe the member's household and block saving */}
+                      <Select onValueChange={(value) => { if (value) field.onChange(value); }} value={field.value}>
                         <FormControl><SelectTrigger><SelectValue placeholder="Select household" /></SelectTrigger></FormControl>
                         <SelectContent>
                           {households.filter((h) => h.name?.toLowerCase() !== "guests").map((h) => (

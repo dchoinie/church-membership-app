@@ -197,13 +197,31 @@ async function expectSaved(request: APIRequestContext, memberId: string, step: s
 }
 
 test.describe('Member fields', () => {
+  // The dev server compiles each page on first use, which can take well over the default 10s
+  test.use({ actionTimeout: 60_000, navigationTimeout: 120_000 });
+
   test.skip(
     !subdomain || !email || !password,
     'Set E2E_CHURCH_SUBDOMAIN, E2E_MEMBERS_EMAIL and E2E_MEMBERS_PASSWORD to run this test',
   );
 
   test('every field saves, changes and clears', async ({ page }) => {
-    test.setTimeout(120_000);
+    test.setTimeout(600_000);
+
+    // The pages report save errors with alert(); record them so a failure says why
+    const alerts: string[] = [];
+    page.on('dialog', async (dialog) => {
+      alerts.push(dialog.message());
+      await dialog.dismiss();
+    });
+    const saved = async (step: string, done: () => Promise<void>) => {
+      try {
+        await done();
+      } catch (error) {
+        throw new Error(`${step} didn't finish.${alerts.length ? ` The page said: ${alerts.join(' | ')}` : ''}
+${error}`);
+      }
+    };
 
     const signIn = await page.request.post(`${baseUrl}/api/auth/sign-in/email`, {
       data: { email, password },
@@ -228,7 +246,7 @@ test.describe('Member fields', () => {
       const dialog = page.getByRole('dialog', { name: 'Add Member to Household' });
       await fillFields(page, filled, dialog);
       await dialog.getByRole('button', { name: 'Add Member' }).click();
-      await expect(dialog).toBeHidden();
+      await saved('Add Member', () => expect(dialog).toBeHidden({ timeout: 60_000 }));
 
       const householdResponse = await page.request.get(`${baseUrl}/api/families/${householdId}`);
       const householdMembers: Array<{ id: string }> = (await householdResponse.json()).members;
@@ -238,25 +256,39 @@ test.describe('Member fields', () => {
 
       // 2. Edit page, every field changed
       await page.goto(`${baseUrl}/membership/${memberId}?edit=true`);
-      await expect(page.getByLabel('First Name *', { exact: true })).toHaveValue(filled.expected.firstName as string);
+      await expect(page.getByLabel('First Name *', { exact: true })).toHaveValue(filled.expected.firstName as string, { timeout: 60_000 });
       await fillFields(page, changed);
       await page.getByRole('button', { name: 'Save' }).click();
-      await expect(page.getByRole('button', { name: 'Save' })).toBeHidden();
+      await saved('Edit, every field changed', () =>
+        // The button reads "Saving..." while the save runs: wait until neither shows
+        expect(page.getByRole('button', { name: /^(Save|Saving)/ })).toBeHidden({ timeout: 60_000 }),
+      );
       await expectSaved(page.request, memberId, 'Edit, every field changed', changed.expected);
 
       // 3. Edit page, every optional field cleared
       await page.goto(`${baseUrl}/membership/${memberId}?edit=true`);
-      await expect(page.getByLabel('First Name *', { exact: true })).toHaveValue(changed.expected.firstName as string);
+      await expect(page.getByLabel('First Name *', { exact: true })).toHaveValue(changed.expected.firstName as string, { timeout: 60_000 });
       await fillFields(page, cleared);
       await page.getByRole('button', { name: 'Save' }).click();
-      await expect(page.getByRole('button', { name: 'Save' })).toBeHidden();
+      await saved('Edit, every field cleared', () =>
+        // The button reads "Saving..." while the save runs: wait until neither shows
+        expect(page.getByRole('button', { name: /^(Save|Saving)/ })).toBeHidden({ timeout: 60_000 }),
+      );
       await expectSaved(page.request, memberId, 'Edit, every field cleared', cleared.expected);
     } finally {
+      // Delete everyone in the test household (a failed run may have added a member before
+      // its id was known), then the household, which can only be deleted once it's empty
       const cleanupHeaders = await csrfHeaders(page.request);
-      if (memberId) {
-        await page.request.delete(`${baseUrl}/api/members/${memberId}`, { headers: cleanupHeaders });
+      const current = await page.request.get(`${baseUrl}/api/families/${householdId}`);
+      const leftover: Array<{ id: string }> = current.ok() ? (await current.json()).members ?? [] : [];
+      const memberIds = new Set([...leftover.map((m) => m.id), ...(memberId ? [memberId] : [])]);
+      for (const id of memberIds) {
+        await page.request.delete(`${baseUrl}/api/members/${id}`, { headers: cleanupHeaders });
       }
-      await page.request.delete(`${baseUrl}/api/families/${householdId}`, { headers: cleanupHeaders });
+      const removed = await page.request.delete(`${baseUrl}/api/families/${householdId}`, { headers: cleanupHeaders });
+      if (!removed.ok()) {
+        console.warn(`Could not delete the test household ${householdId}: ${await removed.text()}`);
+      }
     }
   });
 });
