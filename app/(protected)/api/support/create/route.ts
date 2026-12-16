@@ -34,7 +34,7 @@ export async function POST(request: Request) {
 
     // Require authentication
     try {
-      await getAuthContext(request);
+      await getAuthContext(request, { allowLapsed: true });
     } catch (error) {
       return createErrorResponse(error as Error);
     }

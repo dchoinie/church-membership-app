@@ -31,6 +31,20 @@ const PUBLIC_ROUTES = [
 // Setup route - accessible before setup is complete
 const SETUP_ROUTE = "/setup";
 
+// Pages that must stay reachable without an active subscription. /setup-2fa comes before payment
+// for new users, and /admin has its own super admin check.
+const NO_SUBSCRIPTION_ROUTES = [SETUP_ROUTE, "/setup-2fa", "/add-church", "/support", "/admin"];
+
+// Generated files for search engines and link previews (the image's name ends in a hash)
+const PUBLIC_FILE_PATTERN = /^\/(robots\.txt|sitemap\.xml|opengraph-image[^/]*)$/;
+
+/** True if the path is one of the routes or nested under it. "/" only matches itself. */
+function matchesRoute(pathname: string, routes: string[]): boolean {
+  return routes.some(
+    (route) => pathname === route || (route !== "/" && pathname.startsWith(`${route}/`))
+  );
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hostname = request.headers.get("host") || "";
@@ -96,16 +110,18 @@ export async function middleware(request: NextRequest) {
   }
 
   // Extract subdomain
-  const subdomain = extractSubdomain(hostname);
+  // "www" is the marketing site, not a church
+  const hostSubdomain = extractSubdomain(hostname);
+  const subdomain = hostSubdomain === "www" ? null : hostSubdomain;
 
   // Check if this is a public route
   // On subdomain, "/" is still public (for login), but page component will redirect authenticated users
-  const isPublicRoute = PUBLIC_ROUTES.some((route) =>
-    pathname.startsWith(route)
-  );
+  const isPublicRoute =
+    matchesRoute(pathname, PUBLIC_ROUTES) || PUBLIC_FILE_PATTERN.test(pathname);
+  const isNoSubscriptionRoute = matchesRoute(pathname, NO_SUBSCRIPTION_ROUTES);
 
-  // Handle root domain - allow root path, API routes, admin routes, public routes, and setup-2fa
-  if (!subdomain && pathname !== "/" && pathname !== "/setup-2fa" && !pathname.startsWith("/api/") && !pathname.startsWith("/admin") && !isPublicRoute) {
+  // Handle root domain - church pages only exist on a church's subdomain
+  if (!subdomain && !pathname.startsWith("/api/") && !isPublicRoute && !isNoSubscriptionRoute) {
     // Redirect unknown routes on root domain to home
     const homeUrl = new URL("/", request.url);
     return NextResponse.redirect(homeUrl);
@@ -160,12 +176,8 @@ export async function middleware(request: NextRequest) {
   if (subdomain) {
     const church = await getChurchBySubdomain(subdomain);
 
-    if (!church && !isPublicRoute) {
-      // Church not found - redirect to home with error
-      const homeUrl = new URL("/", request.url);
-      homeUrl.searchParams.set("error", "church_not_found");
-      return NextResponse.redirect(homeUrl);
-    }
+    // If no church is found, pages load without data: every API route needs a church. Don't
+    // redirect to "/" here, as it sends signed-in users to /setup, which would loop.
 
     // Handle subdomain root path - redirect to /dashboard or /setup based on subscription
     // Allow "/" through if login=true query param is present (to break redirect loop for unauthenticated users)
@@ -201,7 +213,8 @@ export async function middleware(request: NextRequest) {
     const isReturningFromCheckout =
       request.nextUrl.searchParams.get("checkout") === "success";
 
-    // Block access to protected routes unless setup is complete (active subscription).
+    // Block access to protected routes unless the church has access (see isSetupComplete).
+    // API routes check this too, in getAuthContext.
     // Exception: /dashboard?checkout=success - user returning from Stripe checkout;
     // dashboard polls for webhook and redirects once subscription is active.
     const canAccessWithoutSetup = isDashboardRoute && isReturningFromCheckout;
@@ -209,7 +222,7 @@ export async function middleware(request: NextRequest) {
     if (
       church &&
       !isPublicRoute &&
-      !isSetupRoute &&
+      !isNoSubscriptionRoute &&
       !pathname.startsWith("/api/")
     ) {
       if (!isSetupComplete(church) && !canAccessWithoutSetup) {

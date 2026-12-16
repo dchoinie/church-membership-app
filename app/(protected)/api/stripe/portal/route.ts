@@ -14,7 +14,7 @@ export async function POST(request: Request) {
     if (csrfError) return csrfError;
 
     // Require admin role - only admins can manage subscriptions
-    const { churchId } = await requireAdmin(request);
+    const { churchId } = await requireAdmin(request, { allowLapsed: true });
 
     // Get church to find Stripe customer ID
     const church = await db.query.churches.findFirst({

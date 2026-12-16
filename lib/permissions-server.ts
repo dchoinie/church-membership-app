@@ -5,10 +5,11 @@
 
 import type { SubscriptionPlan } from "./permissions";
 import { canManageGivingStatementsRole } from "./permissions";
+import { isSetupComplete } from "./setup-helpers";
 
 /**
  * Check if user can manage giving statements with DB lookup
- * Used in API routes to verify permissions
+ * Used in API routes to verify permissions. False if the church's subscription has lapsed.
  */
 export async function canManageGivingStatements(
   userId: string,
@@ -29,6 +30,8 @@ export async function canManageGivingStatements(
       .select({
         role: userChurches.role,
         subscriptionPlan: churches.subscriptionPlan,
+        subscriptionStatus: churches.subscriptionStatus,
+        pastDueSince: churches.pastDueSince,
       })
       .from(userChurches)
       .innerJoin(churches, eq(userChurches.churchId, churches.id))
@@ -36,6 +39,10 @@ export async function canManageGivingStatements(
       .limit(1);
 
     if (!result || result.length === 0) {
+      return false;
+    }
+
+    if (!isSetupComplete(result[0])) {
       return false;
     }
 

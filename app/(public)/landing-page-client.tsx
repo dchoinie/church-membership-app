@@ -25,6 +25,7 @@ import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
 import { SUBSCRIPTION_PLANS } from "@/lib/pricing";
 import { useMarketing } from "@/components/marketing-context";
 import { authClient } from "@/lib/auth-client";
+import { isSetupComplete } from "@/lib/setup-helpers";
 import Image from "next/image";
 import {
   GridPattern,
@@ -201,11 +202,8 @@ export default function LandingPageClient() {
             if (response.ok) {
               const { church } = await response.json();
               
-              // Check if subscription is active
-              const hasActiveSubscription = church.subscriptionStatus === "active";
-              
               // Redirect to appropriate page
-              const targetPath = hasActiveSubscription ? "/dashboard" : "/setup";
+              const targetPath = isSetupComplete(church) ? "/dashboard" : "/setup";
               router.replace(targetPath);
             } else {
               // If can't fetch church, default to setup

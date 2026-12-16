@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { headers } from "next/headers";
 import { auth } from "@/lib/auth";
 import { getTenantFromRequest } from "@/lib/tenant-context";
+import { verifyUserBelongsToChurch } from "@/lib/tenant-db";
 import { db } from "@/db";
 import { churches } from "@/db/schema";
 import { user } from "@/auth-schema";
@@ -51,6 +52,12 @@ export async function GET(request: Request) {
         { error: "Tenant context not found. Please access via church subdomain." },
         { status: 400 }
       );
+    }
+
+    // Being signed in isn't enough: the user must belong to this church (or be a super admin)
+    const belongs = await verifyUserBelongsToChurch(session.user.id, churchId);
+    if (!belongs) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
     }
 
     const church = await db.query.churches.findFirst({

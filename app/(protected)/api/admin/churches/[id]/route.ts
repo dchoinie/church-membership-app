@@ -5,7 +5,7 @@ import { requireSuperAdmin } from "@/lib/auth-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
 import { sanitizeText } from "@/lib/sanitize";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, sql } from "drizzle-orm";
 import { decryptChurch } from "@/lib/encryption";
 
 export async function GET(
@@ -94,6 +94,13 @@ export async function PUT(
         address: sanitizedData.address,
         subscriptionStatus: body.subscriptionStatus,
         subscriptionPlan: body.subscriptionPlan,
+        // Keep the grace period's start date in step with the status (undefined leaves it alone)
+        pastDueSince:
+          body.subscriptionStatus === undefined
+            ? undefined
+            : body.subscriptionStatus === "past_due"
+              ? sql`coalesce(${churches.pastDueSince}, now())`
+              : null,
         updatedAt: new Date(),
       })
       .where(eq(churches.id, id))

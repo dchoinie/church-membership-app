@@ -4,6 +4,17 @@ import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { useChurch } from "@/lib/hooks/use-church";
 import { apiFetch } from "@/lib/api-client";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "@/components/ui/alert-dialog";
 import { Button } from "@/components/ui/button";
 import {
   Card,
@@ -51,7 +62,8 @@ export default function SettingsPage() {
   const { church, isLoading: loading, error: churchError, mutate: mutateChurch } = useChurch();
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
-  const [isCreatingCheckout, setIsCreatingCheckout] = useState(false);
+  const [isChangingPlan, setIsChangingPlan] = useState(false);
+  const [planError, setPlanError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   
   // Form state
@@ -170,68 +182,26 @@ export default function SettingsPage() {
     }
   };
 
-  const handleChangePlan = async () => {
-    if (!church) return;
-
-    setIsCreatingCheckout(true);
-    setError(null);
+  const handleChangePlan = async (targetPlan: "basic" | "premium") => {
+    setIsChangingPlan(true);
+    setPlanError(null);
 
     try {
-      // Determine target plan (opposite of current plan)
-      const plan: "basic" | "premium" = (church.subscriptionPlan === "basic" || church.subscriptionPlan === "premium") ? church.subscriptionPlan : "basic";
-      const targetPlan: "basic" | "premium" = plan === "basic" ? "premium" : "basic";
-      const planConfig = SUBSCRIPTION_PLANS[targetPlan];
-      
-      if (!planConfig.priceId) {
-        throw new Error("Invalid subscription plan");
-      }
-
-      // Create checkout session for plan change
-      const baseUrl = window.location.origin;
-      const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-      
-      let successUrl: string;
-      if (isLocalhost) {
-        const port = window.location.port ? `:${window.location.port}` : '';
-        successUrl = `http://${church.subdomain}.localhost${port}/settings?checkout=success`;
-      } else {
-        // Extract root domain (remove any existing subdomain like 'www')
-        const url = new URL(baseUrl);
-        const hostname = url.hostname;
-        const parts = hostname.split('.');
-        // Get root domain (last 2 parts: domain.com)
-        const rootHostname = parts.slice(-2).join('.');
-        successUrl = `https://${church.subdomain}.${rootHostname}${url.port ? `:${url.port}` : ''}/settings?checkout=success`;
-      }
-      
-      const cancelUrl = `${baseUrl}/settings`;
-
-      const response = await apiFetch("/api/stripe/create-checkout", {
+      const response = await apiFetch("/api/stripe/change-plan", {
         method: "POST",
-        body: JSON.stringify({
-          customerId: church.stripeCustomerId,
-          plan: targetPlan, // Send target plan (opposite of current)
-          churchId: church.id,
-          successUrl,
-          cancelUrl,
-          allowPromotionCodes: true, // Enable promotion code field in checkout
-        }),
+        body: JSON.stringify({ plan: targetPlan }),
       });
 
       if (!response.ok) {
         const data = await response.json();
-        throw new Error(data.error || "Failed to create checkout session");
+        throw new Error(data.error || "Failed to change plan");
       }
 
-      const data = await response.json();
-      if (data.url) {
-        window.location.href = data.url;
-      } else {
-        throw new Error("No checkout URL returned");
-      }
+      // Full reload: permissions depend on the plan and are cached until the page reloads
+      window.location.reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to start checkout");
-      setIsCreatingCheckout(false);
+      setPlanError(err instanceof Error ? err.message : "Failed to change plan");
+      setIsChangingPlan(false);
     }
   };
 
@@ -280,6 +250,8 @@ export default function SettingsPage() {
   const subscriptionPlan: "basic" | "premium" = (church.subscriptionPlan === "basic" || church.subscriptionPlan === "premium")
     ? church.subscriptionPlan
     : "basic";
+  const targetPlan = subscriptionPlan === "basic" ? "premium" : "basic";
+  const changePlanLabel = targetPlan === "premium" ? "Upgrade to Premium" : "Downgrade to Basic";
 
   return (
     <div className="space-y-4 md:space-y-6">
@@ -599,15 +571,6 @@ export default function SettingsPage() {
 
             {canManageSubscription && (
               <div className="space-y-2">
-                {hasActiveSubscription && subscriptionPlan === "premium" && (
-                  <div className="rounded-md bg-blue-500/10 p-3 text-sm text-blue-600 border border-blue-500/20">
-                    <p className="font-medium mb-1">Downgrade Notice</p>
-                    <p>
-                      Your subscription will be downgraded to the Basic plan at the end of your current billing cycle. 
-                      You&apos;ll continue to have access to Premium features until then.
-                    </p>
-                  </div>
-                )}
                 {church.subscriptionStatus === "unpaid" && church.stripeSubscriptionId && (
                   <div className="rounded-md bg-yellow-500/10 p-3 text-sm text-yellow-600 border border-yellow-500/20">
                     <p className="font-medium mb-1">Subscription Status: Unpaid</p>
@@ -616,23 +579,47 @@ export default function SettingsPage() {
                     </p>
                   </div>
                 )}
-                <Button
-                  variant={subscriptionPlan === "basic" ? "default" : "outline"}
-                  onClick={handleChangePlan}
-                  disabled={isCreatingCheckout}
-                >
-                  {isCreatingCheckout ? (
-                    <>
-                      <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                      Processing...
-                    </>
-                  ) : (
-                    <>
-                      <CreditCard className="mr-2 h-4 w-4" />
-                      {subscriptionPlan === "basic" ? "Upgrade to Premium" : "Downgrade to Basic"}
-                    </>
-                  )}
-                </Button>
+                {planError && (
+                  <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive border border-destructive/20">
+                    {planError}
+                  </div>
+                )}
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button
+                      variant={subscriptionPlan === "basic" ? "default" : "outline"}
+                      disabled={isChangingPlan}
+                    >
+                      {isChangingPlan ? (
+                        <>
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                          Processing...
+                        </>
+                      ) : (
+                        <>
+                          <CreditCard className="mr-2 h-4 w-4" />
+                          {changePlanLabel}
+                        </>
+                      )}
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>{changePlanLabel}?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        {targetPlan === "premium"
+                          ? `Your card on file will be charged now for the price difference over the rest of this billing period. After that, Premium is $${SUBSCRIPTION_PLANS.premium.price}/month.`
+                          : `Premium features end right away, and the unused amount is credited to your next bill. After that, Basic is $${SUBSCRIPTION_PLANS.basic.price}/month. If you have more than 300 members, you'll keep them but can't add more.`}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Keep Current Plan</AlertDialogCancel>
+                      <AlertDialogAction onClick={() => handleChangePlan(targetPlan)}>
+                        {changePlanLabel}
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
               </div>
             )}
           </CardContent>

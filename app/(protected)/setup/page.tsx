@@ -33,6 +33,7 @@ interface Church {
   name: string;
   subdomain: string;
   subscriptionStatus: "active" | "past_due" | "canceled" | "unpaid";
+  pastDueSince?: string | null;
   subscriptionPlan: "basic" | "premium";
   stripeSubscriptionId: string | null;
   stripeCustomerId: string | null;
@@ -89,10 +90,14 @@ export default function SetupPage() {
         const response = await fetch("/api/church");
         
         if (!response.ok) {
-          // If 401 or 403, user is not authenticated - redirect to login
-          if (response.status === 401 || response.status === 403) {
+          // If 401, user is not authenticated - redirect to login
+          if (response.status === 401) {
             router.replace("/?login=true");
             return;
+          }
+          // Signed in, but not a member of this church. Redirecting to login would loop back here.
+          if (response.status === 403) {
+            throw new Error("You don't have access to this church.");
           }
           throw new Error(`Failed to fetch church data: ${response.status} ${response.statusText}`);
         }
@@ -196,6 +201,33 @@ export default function SetupPage() {
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to start checkout");
+      setIsCreatingCheckout(false);
+    }
+  };
+
+  // A failed payment is fixed on the existing subscription; checkout would start a second one
+  const handleUpdatePayment = async () => {
+    setIsCreatingCheckout(true);
+    setError(null);
+
+    try {
+      const response = await apiFetch("/api/stripe/portal", {
+        method: "POST",
+        body: JSON.stringify({ returnUrl: window.location.href }),
+      });
+      const data = await response.json();
+
+      if (!response.ok || !data.url) {
+        throw new Error(
+          response.status === 403
+            ? "Only a church admin can update billing."
+            : data.error || "Failed to open billing",
+        );
+      }
+
+      window.location.href = data.url;
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Failed to open billing");
       setIsCreatingCheckout(false);
     }
   };
@@ -311,6 +343,42 @@ export default function SetupPage() {
     return (
       <div className="flex min-h-screen items-center justify-center">
         <ChurchLoadingIndicator size="lg" label="Loading church data..." centered />
+      </div>
+    );
+  }
+
+  const hasFailedPayment =
+    !!church.stripeSubscriptionId &&
+    (church.subscriptionStatus === "past_due" || church.subscriptionStatus === "unpaid");
+
+  if (hasFailedPayment) {
+    return (
+      <div className="container mx-auto px-4 py-8 max-w-4xl">
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-2xl">Update your payment details</CardTitle>
+            <CardDescription>
+              We couldn&apos;t collect your last subscription payment, so access is paused. Your
+              data is safe. A church admin can update the card or pay the open invoice to restore
+              access.
+            </CardDescription>
+          </CardHeader>
+          <CardContent className="space-y-4">
+            {error && (
+              <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive border border-destructive/20">
+                {error}
+              </div>
+            )}
+            <Button onClick={handleUpdatePayment} disabled={isCreatingCheckout}>
+              {isCreatingCheckout ? (
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+              ) : (
+                <CreditCard className="mr-2 h-4 w-4" />
+              )}
+              Update Payment
+            </Button>
+          </CardContent>
+        </Card>
       </div>
     );
   }

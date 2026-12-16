@@ -488,12 +488,12 @@ export async function POST(request: Request) {
           householdId,
         };
 
-        // Email must be unique across every member record (it's a database rule)
+        // Email must be unique within the church (it's a database rule)
         if (memberData.email1) {
           const [existingMember] = await db
             .select({ id: members.id })
             .from(members)
-            .where(eq(members.email1, memberData.email1))
+            .where(and(eq(members.churchId, churchId), eq(members.email1, memberData.email1)))
             .limit(1);
 
           if (existingMember) {

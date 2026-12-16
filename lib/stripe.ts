@@ -1,4 +1,5 @@
 import Stripe from "stripe";
+import { getPriceId } from "./pricing";
 
 /**
  * Get the appropriate Stripe secret key based on environment
@@ -169,23 +170,37 @@ export async function cancelSubscription(
 }
 
 /**
- * Update subscription plan
+ * Move an existing subscription to another plan, keeping its billing date and discounts.
+ * - Upgrade: charges the prorated difference now. If the charge fails, this throws (status 402)
+ *   and the subscription stays on its current plan.
+ * - Downgrade: takes effect now, with the unused amount credited to the next invoice.
  */
 export async function updateSubscriptionPlan(
-  subscriptionId: string,
-  newPriceId: string
-): Promise<Stripe.Subscription> {
-  const subscription = await stripe.subscriptions.retrieve(subscriptionId);
+  subscription: Stripe.Subscription,
+  plan: "basic" | "premium"
+): Promise<void> {
+  const item = subscription.items.data[0];
+  const newPriceId = getPriceId(plan);
 
-  return await stripe.subscriptions.update(subscriptionId, {
-    items: [
-      {
-        id: subscription.items.data[0].id,
-        price: newPriceId,
-      },
-    ],
-    proration_behavior: "always_invoice",
+  // Already on this plan (e.g. a double click)
+  if (item.price.id === newPriceId) return;
+
+  await stripe.subscriptions.update(subscription.id, {
+    items: [{ id: item.id, price: newPriceId }],
+    ...(plan === "premium"
+      ? { proration_behavior: "always_invoice", payment_behavior: "error_if_incomplete" }
+      : { proration_behavior: "create_prorations" }),
   });
+}
+
+/**
+ * Check whether a customer already has a subscription that is billing, or would resume billing
+ * once paid. Includes ones our database hasn't heard about yet.
+ */
+export async function hasLiveSubscription(customerId: string): Promise<boolean> {
+  // By default Stripe leaves out canceled subscriptions
+  const { data } = await stripe.subscriptions.list({ customer: customerId, limit: 100 });
+  return data.some((s) => s.status !== "incomplete" && s.status !== "incomplete_expired");
 }
 
 /**

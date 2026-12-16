@@ -130,12 +130,18 @@ export async function PUT(
       return NextResponse.json({ error: "Member not found" }, { status: 404 });
     }
 
-    // Email must be unique across every member record (it's a database rule)
+    // Email must be unique within the church (it's a database rule)
     if (fields.email1 && fields.email1 !== existingMember.email1) {
       const [emailConflict] = await db
         .select({ id: members.id })
         .from(members)
-        .where(and(eq(members.email1, fields.email1), ne(members.id, id)))
+        .where(
+          and(
+            eq(members.churchId, churchId),
+            eq(members.email1, fields.email1),
+            ne(members.id, id),
+          ),
+        )
         .limit(1);
 
       if (emailConflict) {

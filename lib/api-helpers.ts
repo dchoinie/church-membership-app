@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { getTenantFromRequest } from "@/lib/tenant-context";
 import { verifyUserBelongsToChurch, getUserChurchRole } from "@/lib/tenant-db";
 import { handleAuthError } from "@/lib/error-handler";
+import { isSetupComplete } from "@/lib/setup-helpers";
 import {
   canEditMembers,
   canEditGiving,
@@ -19,8 +20,14 @@ import {
  * 
  * For super admins: Allows overriding churchId via ?churchId query param or x-church-id header
  * This allows super admins to access any church's data regardless of subdomain
+ *
+ * Throws SUBSCRIPTION_REQUIRED if the church's subscription has lapsed (super admins are exempt).
+ * Pass allowLapsed only for what a lapsed church needs to pay or get help.
  */
-export async function getAuthContext(request: Request): Promise<{
+export async function getAuthContext(
+  request: Request,
+  { allowLapsed = false }: { allowLapsed?: boolean } = {},
+): Promise<{
   user: { id: string; email: string; role: string; isSuperAdmin: boolean };
   churchId: string;
 }> {
@@ -111,6 +118,17 @@ export async function getAuthContext(request: Request): Promise<{
       // User doesn't belong to this church (shouldn't happen after verifyUserBelongsToChurch check)
       throw new Error("FORBIDDEN");
     }
+
+    if (!allowLapsed) {
+      const { churches } = await import("@/db/schema");
+      const church = await db.query.churches.findFirst({
+        where: eq(churches.id, churchId),
+        columns: { subscriptionStatus: true, pastDueSince: true },
+      });
+      if (!isSetupComplete(church ?? null)) {
+        throw new Error("SUBSCRIPTION_REQUIRED");
+      }
+    }
   }
 
   return {
@@ -129,11 +147,14 @@ export async function getAuthContext(request: Request): Promise<{
  * Use this in POST/PUT/DELETE endpoints to prevent viewers from modifying data
  * Also use for user management operations (admin only)
  */
-export async function requireAdmin(request: Request): Promise<{
+export async function requireAdmin(
+  request: Request,
+  options?: { allowLapsed?: boolean },
+): Promise<{
   user: { id: string; email: string; role: string; isSuperAdmin: boolean };
   churchId: string;
 }> {
-  const context = await getAuthContext(request);
+  const context = await getAuthContext(request, options);
 
   // Super admins can always perform admin actions
   if (context.user.isSuperAdmin) {

@@ -56,6 +56,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
     logoUrl?: string | null;
     primaryColor?: string | null;
     subscriptionStatus?: string;
+    hasAccess?: boolean;
     stripeSubscriptionId?: string | null;
   }>>([]);
 
@@ -233,7 +234,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
         
         if (churchResponse.ok) {
           const responseData = await churchResponse.json();
-          const { subdomain, churchId, subscriptionStatus, stripeSubscriptionId, multipleChurches, churches, requires2FASetup } = responseData;
+          const { subdomain, hasAccess, multipleChurches, churches, requires2FASetup } = responseData;
           
           // If user has multiple churches, show selector instead of auto-redirecting
           if (multipleChurches && churches && churches.length > 1) {
@@ -266,14 +267,13 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
           
           // Single church - proceed with redirect as before
           // Check subscription status to determine redirect path
-          const hasActiveSubscription = subscriptionStatus === "active";
-          
+                    
           // Build subdomain URL - redirect directly to /dashboard or /setup
           const baseUrl = window.location.origin;
           const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
           const isLvhMe = baseUrl.includes('lvh.me');
           
-          const targetPath = hasActiveSubscription ? "/dashboard" : "/setup";
+          const targetPath = hasAccess ? "/dashboard" : "/setup";
           let subdomainUrl: string;
           const port = window.location.port ? `:${window.location.port}` : '';
           
@@ -375,6 +375,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
     subdomain: string;
     role: string;
     subscriptionStatus?: string;
+    hasAccess?: boolean;
     stripeSubscriptionId?: string | null;
   }) => {
     setIsSubmitting(true);
@@ -402,14 +403,14 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
       }
 
       // Check subscription status to determine redirect path
-      const hasActiveSubscription = church.subscriptionStatus === "active";
+      const hasAccess = church.hasAccess;
       
       // Build subdomain URL - redirect directly to /dashboard or /setup
       const baseUrl = window.location.origin;
       const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
       const isLvhMe = baseUrl.includes('lvh.me');
       
-      const targetPath = hasActiveSubscription ? "/dashboard" : "/setup";
+      const targetPath = hasAccess ? "/dashboard" : "/setup";
       let subdomainUrl: string;
       const port = window.location.port ? `:${window.location.port}` : '';
       
@@ -503,7 +504,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
         
         if (churchResponse.ok) {
           const responseData = await churchResponse.json();
-          const { subdomain, subscriptionStatus, multipleChurches, churches, requires2FASetup } = responseData;
+          const { subdomain, hasAccess, multipleChurches, churches, requires2FASetup } = responseData;
           
           // If user has multiple churches, show selector instead of auto-redirecting
           if (multipleChurches && churches && churches.length > 1) {
@@ -537,14 +538,13 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
           }
           
           // Single church - proceed with redirect
-          const hasActiveSubscription = subscriptionStatus === "active";
-          
+                    
           // Build subdomain URL - redirect directly to /dashboard or /setup
           const baseUrl = window.location.origin;
           const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
           const isLvhMe = baseUrl.includes('lvh.me');
           
-          const targetPath = hasActiveSubscription ? "/dashboard" : "/setup";
+          const targetPath = hasAccess ? "/dashboard" : "/setup";
           let subdomainUrl: string;
           const port = window.location.port ? `:${window.location.port}` : '';
           

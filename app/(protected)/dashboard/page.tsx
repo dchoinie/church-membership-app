@@ -46,6 +46,7 @@ function getGreeting(): string {
 
 interface Church {
   subscriptionStatus: "active" | "past_due" | "canceled" | "unpaid";
+  pastDueSince?: string | null;
   stripeSubscriptionId: string | null;
 }
 

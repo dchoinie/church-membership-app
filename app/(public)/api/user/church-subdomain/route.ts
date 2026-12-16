@@ -5,6 +5,7 @@ import { db } from "@/db";
 import { churches } from "@/db/schema";
 import { user } from "@/auth-schema";
 import { getUserChurches } from "@/lib/tenant-db";
+import { isSetupComplete } from "@/lib/setup-helpers";
 import { eq, inArray } from "drizzle-orm";
 
 export async function GET(request: Request) {
@@ -83,6 +84,7 @@ export async function GET(request: Request) {
         logoUrl: church.logoUrl,
         primaryColor: church.primaryColor,
         subscriptionStatus: church.subscriptionStatus,
+        hasAccess: isSetupComplete(church),
         stripeSubscriptionId: church.stripeSubscriptionId,
       }));
 
@@ -90,6 +92,7 @@ export async function GET(request: Request) {
         subdomain: activeChurch.subdomain,
         churchId: activeChurch.id,
         subscriptionStatus: activeChurch.subscriptionStatus,
+        hasAccess: isSetupComplete(activeChurch),
         stripeSubscriptionId: activeChurch.stripeSubscriptionId,
         multipleChurches: true,
         churches: churchesWithRoles,
@@ -103,6 +106,7 @@ export async function GET(request: Request) {
       subdomain: activeChurch.subdomain,
       churchId: activeChurch.id,
       subscriptionStatus: activeChurch.subscriptionStatus,
+      hasAccess: isSetupComplete(activeChurch),
       stripeSubscriptionId: activeChurch.stripeSubscriptionId,
       multipleChurches: false,
       requires2FASetup,

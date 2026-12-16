@@ -21,7 +21,8 @@ export function sanitizeError(error: unknown): {
       errorMessage === "UNAUTHORIZED" ||
       errorMessage === "TENANT_NOT_FOUND" ||
       errorMessage === "USER_NOT_FOUND" ||
-      errorMessage === "FORBIDDEN"
+      errorMessage === "FORBIDDEN" ||
+      errorMessage === "SUBSCRIPTION_REQUIRED"
     ) {
       return {
         message: errorMessage,
@@ -139,6 +140,8 @@ function getStatusForError(errorMessage: string): number {
       return 404;
     case "FORBIDDEN":
       return 403;
+    case "SUBSCRIPTION_REQUIRED":
+      return 402;
     default:
       return 500;
   }
@@ -188,6 +191,8 @@ export function handleAuthError(error: unknown): NextResponse {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       case "FORBIDDEN":
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      case "SUBSCRIPTION_REQUIRED":
+        return NextResponse.json({ error: "Subscription required" }, { status: 402 });
     }
   }
 

@@ -5,7 +5,7 @@ import { sanitizeEmail, sanitizeText } from "@/lib/sanitize";
  * Reads the editable member fields from a create or update request, the same way for both.
  *
  * - A blank value is saved as empty (null), never as "", so clearing a field works and blank
- *   emails don't collide with each other (email1 is unique across the database).
+ *   emails don't collide with each other (email1 is unique within a church).
  * - A value that isn't valid (a bad date, an unknown option, an envelope number that isn't a
  *   whole number) is reported by field name instead of failing the save with a generic error.
  * - With partial, a field missing from the request is left out, so it keeps its saved value.

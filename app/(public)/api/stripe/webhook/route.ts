@@ -4,7 +4,7 @@ import { stripe, getSubscription } from "@/lib/stripe";
 import { getPlanFromPriceId } from "@/lib/pricing";
 import { db } from "@/db";
 import { churches, subscriptions } from "@/db/schema";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import Stripe from "stripe";
 
 // Ensure this route runs on Node.js runtime (not Edge) for proper webhook handling
@@ -64,6 +64,25 @@ function mapSubscriptionStatus(
   }
 }
 
+/**
+ * Value for churches.pastDueSince: keeps the date payments first failed, so Stripe's later
+ * retries don't restart the grace period, and clears it for any other status.
+ */
+function pastDueSinceFor(status: ReturnType<typeof mapSubscriptionStatus>) {
+  return status === "past_due" ? sql`coalesce(${churches.pastDueSince}, now())` : null;
+}
+
+/**
+ * True if the event is about a subscription the church has since replaced. Those must not change
+ * the church's access: canceling an old subscription would lock out a church paying for a new one.
+ */
+function isReplacedSubscription(
+  church: { stripeSubscriptionId: string | null },
+  subscriptionId: string
+): boolean {
+  return !!church.stripeSubscriptionId && church.stripeSubscriptionId !== subscriptionId;
+}
+
 export async function POST(request: Request) {
   const body = await request.text();
   const signature = (await headers()).get("stripe-signature");
@@ -119,6 +138,7 @@ export async function POST(request: Request) {
             stripeSubscriptionId: subscriptionId,
             subscriptionStatus: mappedStatus,
             subscriptionPlan: resolvedPlan,
+            pastDueSince: pastDueSinceFor(mappedStatus),
             updatedAt: new Date(),
           })
           .where(eq(churches.id, churchId));
@@ -185,14 +205,17 @@ export async function POST(request: Request) {
         const resolvedPlan = planType || church.subscriptionPlan; // Keep current plan if cannot be determined
 
         // Update church subscription status and plan
-        await db
-          .update(churches)
-          .set({
-            subscriptionStatus: mappedStatus,
-            subscriptionPlan: resolvedPlan,
-            updatedAt: new Date(),
-          })
-          .where(eq(churches.id, church.id));
+        if (!isReplacedSubscription(church, subscription.id)) {
+          await db
+            .update(churches)
+            .set({
+              subscriptionStatus: mappedStatus,
+              subscriptionPlan: resolvedPlan,
+              pastDueSince: pastDueSinceFor(mappedStatus),
+              updatedAt: new Date(),
+            })
+            .where(eq(churches.id, church.id));
+        }
 
         // Update subscription record
         const existingSubscription = await db.query.subscriptions.findFirst({
@@ -235,13 +258,16 @@ export async function POST(request: Request) {
         }
 
         // Update church subscription status
-        await db
-          .update(churches)
-          .set({
-            subscriptionStatus: "canceled",
-            updatedAt: new Date(),
-          })
-          .where(eq(churches.id, church.id));
+        if (!isReplacedSubscription(church, subscription.id)) {
+          await db
+            .update(churches)
+            .set({
+              subscriptionStatus: "canceled",
+              pastDueSince: null,
+              updatedAt: new Date(),
+            })
+            .where(eq(churches.id, church.id));
+        }
 
         // Update subscription record
         const existingSubscription = await db.query.subscriptions.findFirst({

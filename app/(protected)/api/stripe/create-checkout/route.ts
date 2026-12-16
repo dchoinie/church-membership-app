@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { createCheckoutSession } from "@/lib/stripe";
+import { createCheckoutSession, hasLiveSubscription } from "@/lib/stripe";
 import { getPriceId } from "@/lib/pricing";
 import { checkCsrfToken } from "@/lib/csrf";
 import { requireAdmin } from "@/lib/api-helpers";
@@ -15,7 +15,7 @@ export async function POST(request: Request) {
     if (csrfError) return csrfError;
 
     // Require admin - only church admins can create checkout sessions
-    const { churchId: userChurchId } = await requireAdmin(request);
+    const { churchId: userChurchId } = await requireAdmin(request, { allowLapsed: true });
 
     const { 
       customerId, 
@@ -66,6 +66,18 @@ export async function POST(request: Request) {
       return NextResponse.json(
         { error: "Invalid church or customer" },
         { status: 403 }
+      );
+    }
+
+    // Checkout always starts a new subscription, so a church that has one would pay twice.
+    // Plan changes go through /api/stripe/change-plan.
+    if (await hasLiveSubscription(customerId)) {
+      return NextResponse.json(
+        {
+          error:
+            "Your church already has a subscription. If you just paid, wait a moment and refresh. Otherwise, choose Manage My Subscription in the account menu.",
+        },
+        { status: 409 }
       );
     }
 

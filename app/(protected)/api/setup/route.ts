@@ -14,7 +14,7 @@ export async function PUT(request: Request) {
     if (csrfError) return csrfError;
 
     // Require admin role
-    const { churchId, user } = await requireAdmin(request);
+    const { churchId, user } = await requireAdmin(request, { allowLapsed: true });
     
     if (!churchId) {
       return NextResponse.json(

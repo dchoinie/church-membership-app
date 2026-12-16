@@ -113,6 +113,8 @@ export const churches = pgTable(
       .notNull()
       .default("basic"),
     trialEndsAt: timestamp("trial_ends_at"),
+    // When the current run of failed payments began; null unless past_due. Starts the grace period.
+    pastDueSince: timestamp("past_due_since", { withTimezone: true }),
     stripeCustomerId: text("stripe_customer_id"),
     stripeSubscriptionId: text("stripe_subscription_id"),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -244,7 +246,7 @@ export const members = pgTable(
     title: text("title"),
     sex: sexEnum("sex"),
     dateOfBirth: text("date_of_birth"), // Text to support encrypted values
-    email1: text("email1").unique(),
+    email1: text("email1"),
     email2: text("email2"),
     phoneHome: text("phone_home"),
     phoneCell1: text("phone_cell1"),
@@ -274,6 +276,7 @@ export const members = pgTable(
     index("members_household_id_idx").on(table.householdId),
     index("members_participation_idx").on(table.participation),
     index("members_email1_idx").on(table.email1),
+    unique("members_church_email1_unique").on(table.churchId, table.email1),
   ],
 );
 
