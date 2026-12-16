@@ -4,8 +4,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { churches } from "@/db/schema";
 import { getUserChurches } from "@/lib/tenant-db";
-import { addUserToChurch } from "@/lib/tenant-db";
-import { eq, inArray } from "drizzle-orm";
+import { inArray } from "drizzle-orm";
 
 /**
  * GET /api/user/churches
@@ -67,63 +66,5 @@ export async function GET(request: Request) {
   }
 }
 
-/**
- * POST /api/user/churches
- * Adds a church to the user's account
- */
-export async function POST(request: Request) {
-  try {
-    // Get authenticated session
-    const session = await auth.api.getSession({
-      headers: await headers(),
-    });
-
-    if (!session?.user) {
-      return NextResponse.json(
-        { error: "Unauthorized" },
-        { status: 401 }
-      );
-    }
-
-    const { churchId, role = "viewer" } = await request.json();
-
-    if (!churchId) {
-      return NextResponse.json(
-        { error: "Church ID is required" },
-        { status: 400 }
-      );
-    }
-
-    // Verify church exists
-    const church = await db.query.churches.findFirst({
-      where: eq(churches.id, churchId),
-    });
-
-    if (!church) {
-      return NextResponse.json(
-        { error: "Church not found" },
-        { status: 404 }
-      );
-    }
-
-    // Add user to church
-    await addUserToChurch(session.user.id, churchId, role);
-
-    return NextResponse.json({
-      success: true,
-      message: "Church added to your account",
-      church: {
-        id: church.id,
-        name: church.name,
-        subdomain: church.subdomain,
-        role,
-      },
-    });
-  } catch (error) {
-    console.error("Error adding church to user:", error);
-    return NextResponse.json(
-      { error: "Failed to add church", details: error instanceof Error ? error.message : String(error) },
-      { status: 500 }
-    );
-  }
-}
+// There is no POST on purpose: it would let anyone signed in join any church. People join a church
+// by creating it or by accepting an invitation.

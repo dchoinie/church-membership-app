@@ -134,14 +134,11 @@ export default function Setup2FAPage() {
     try {
       // Clear requires2FASetup via API
       await fetch("/api/user/complete-2fa-setup", { method: "POST", credentials: "include" });
-      await authClient.getSession();
-      router.replace("/dashboard");
     } catch {
-      // Still redirect - 2FA is enabled, middleware will allow
-      router.replace("/dashboard");
-    } finally {
-      setIsSubmitting(false);
+      // Carry on - 2FA is enabled, which is all the API checks for
     }
+    // A full page load, as church data and permissions couldn't be loaded until now
+    window.location.href = "/dashboard";
   };
 
   const copyBackupCodes = () => {

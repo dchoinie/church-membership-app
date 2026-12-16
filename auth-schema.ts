@@ -32,7 +32,7 @@ export const user = pgTable(
   (table) => [
     index("user_email_idx").on(table.email),
   ],
-);
+).enableRLS();
 
 export const session = pgTable("session", {
   id: text("id").primaryKey(),
@@ -47,7 +47,7 @@ export const session = pgTable("session", {
   userId: text("user_id")
     .notNull()
     .references(() => user.id, { onDelete: "cascade" }),
-});
+}).enableRLS();
 
 export const account = pgTable("account", {
   id: text("id").primaryKey(),
@@ -67,7 +67,7 @@ export const account = pgTable("account", {
   updatedAt: timestamp("updated_at")
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
-});
+}).enableRLS();
 
 export const twoFactor = pgTable(
   "two_factor",
@@ -80,7 +80,7 @@ export const twoFactor = pgTable(
     backupCodes: text("backup_codes"),
   },
   (table) => [index("two_factor_user_id_idx").on(table.userId)]
-);
+).enableRLS();
 
 export const twoFactorResetToken = pgTable(
   "two_factor_reset_token",
@@ -94,7 +94,7 @@ export const twoFactorResetToken = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
   },
   (table) => [index("two_factor_reset_token_user_id_idx").on(table.userId)]
-);
+).enableRLS();
 
 export const verification = pgTable("verification", {
   id: text("id").primaryKey(),
@@ -106,4 +106,4 @@ export const verification = pgTable("verification", {
     .defaultNow()
     .$onUpdate(() => /* @__PURE__ */ new Date())
     .notNull(),
-});
+}).enableRLS();

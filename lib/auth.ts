@@ -170,17 +170,23 @@ export const auth = betterAuth({
     secret: process.env.BETTER_AUTH_SECRET, // Required for production
     appName: "Simple Church Tools", // TOTP issuer in authenticator apps
     plugins: [twoFactor()],
+    // 2FA is required, so users can't turn it off themselves. Lost devices go through /forgot-2fa.
+    disabledPaths: ["/two-factor/disable"],
     user: {
+        // input: false, so users can't change these through better-auth's own update and sign-up
+        // endpoints and skip 2FA
         additionalFields: {
             requires2FASetup: {
                 type: "boolean",
                 required: false,
                 defaultValue: false,
+                input: false,
             },
             twoFactorExempt: {
                 type: "boolean",
                 required: false,
                 defaultValue: false,
+                input: false,
             },
         },
     },

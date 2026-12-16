@@ -83,6 +83,15 @@ function isReplacedSubscription(
   return !!church.stripeSubscriptionId && church.stripeSubscriptionId !== subscriptionId;
 }
 
+/** The current billing period. Stripe keeps it on the subscription's items, not the subscription. */
+function getBillingPeriod(subscription: Stripe.Subscription) {
+  const item = subscription.items.data[0];
+  return {
+    currentPeriodStart: item?.current_period_start ? new Date(item.current_period_start * 1000) : null,
+    currentPeriodEnd: item?.current_period_end ? new Date(item.current_period_end * 1000) : null,
+  };
+}
+
 export async function POST(request: Request) {
   const body = await request.text();
   const signature = (await headers()).get("stripe-signature");
@@ -154,12 +163,7 @@ export async function POST(request: Request) {
             .set({
               status: mappedStatus,
               plan: resolvedPlan,
-              currentPeriodStart: (subscription as any).current_period_start
-                ? new Date((subscription as any).current_period_start * 1000)
-                : null,
-              currentPeriodEnd: (subscription as any).current_period_end
-                ? new Date((subscription as any).current_period_end * 1000)
-                : null,
+              ...getBillingPeriod(subscription),
               updatedAt: new Date(),
             })
             .where(eq(subscriptions.id, existingSubscription.id));
@@ -170,12 +174,7 @@ export async function POST(request: Request) {
             stripeCustomerId: customerId,
             status: mappedStatus,
             plan: resolvedPlan,
-            currentPeriodStart: (subscription as any).current_period_start
-              ? new Date((subscription as any).current_period_start * 1000)
-              : null,
-            currentPeriodEnd: (subscription as any).current_period_end
-              ? new Date((subscription as any).current_period_end * 1000)
-              : null,
+            ...getBillingPeriod(subscription),
           });
         }
 
@@ -228,13 +227,8 @@ export async function POST(request: Request) {
             .set({
               status: mappedStatus,
               plan: resolvedPlan,
-              currentPeriodStart: (subscription as any).current_period_start
-                ? new Date((subscription as any).current_period_start * 1000)
-                : null,
-              currentPeriodEnd: (subscription as any).current_period_end
-                ? new Date((subscription as any).current_period_end * 1000)
-                : null,
-              cancelAtPeriodEnd: (subscription as any).cancel_at_period_end,
+              ...getBillingPeriod(subscription),
+              cancelAtPeriodEnd: subscription.cancel_at_period_end,
               updatedAt: new Date(),
             })
             .where(eq(subscriptions.id, existingSubscription.id));

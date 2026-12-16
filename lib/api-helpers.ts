@@ -4,6 +4,7 @@ import { getTenantFromRequest } from "@/lib/tenant-context";
 import { verifyUserBelongsToChurch, getUserChurchRole } from "@/lib/tenant-db";
 import { handleAuthError } from "@/lib/error-handler";
 import { isSetupComplete } from "@/lib/setup-helpers";
+import { assertAccountSecured } from "@/lib/account-security";
 import {
   canEditMembers,
   canEditGiving,
@@ -20,6 +21,8 @@ import {
  * 
  * For super admins: Allows overriding churchId via ?churchId query param or x-church-id header
  * This allows super admins to access any church's data regardless of subdomain
+ *
+ * Throws EMAIL_NOT_VERIFIED or TWO_FACTOR_SETUP_REQUIRED if the user still has to do those.
  *
  * Throws SUBSCRIPTION_REQUIRED if the church's subscription has lapsed (super admins are exempt).
  * Pass allowLapsed only for what a lapsed church needs to pay or get help.
@@ -65,6 +68,8 @@ export async function getAuthContext(
   if (!userRecord) {
     throw new Error("USER_NOT_FOUND");
   }
+
+  assertAccountSecured(userRecord);
 
   // For super admins: Check if they're overriding the churchId
   let churchId: string | null = null;

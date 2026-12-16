@@ -9,10 +9,12 @@ import { UserMenu } from "@/components/user-menu";
 import { AdminSidebar } from "@/components/admin-sidebar";
 import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
 import { ChurchSwitcher } from "@/components/church-switcher";
+import { PaymentFailedBanner } from "@/components/payment-failed-banner";
 import { ChurchMark } from "@/components/church-mark";
 import { SidebarNavLink } from "@/components/sidebar-nav-link";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/lib/hooks/use-permissions";
+import { mustSetUp2FA } from "@/lib/account-security";
 import { useChurch } from "@/lib/hooks/use-church";
 import {
   Sheet,
@@ -202,11 +204,12 @@ export default function AuthLayout({
 
   // Redirect to 2FA setup if user must complete MFA before dashboard access
   const userWith2FA = session?.user as { requires2FASetup?: boolean; twoFactorEnabled?: boolean; twoFactorExempt?: boolean } | undefined;
-  const requires2FASetup = userWith2FA?.requires2FASetup === true;
-  const twoFactorEnabled = userWith2FA?.twoFactorEnabled === true;
-  const twoFactorExempt = userWith2FA?.twoFactorExempt === true;
   const isSetup2FARoute = pathname === "/setup-2fa";
-  const mustComplete2FA = isAuthenticated && requires2FASetup && !twoFactorEnabled && !twoFactorExempt && !isSetup2FARoute;
+  const mustComplete2FA = isAuthenticated && !isSetup2FARoute && mustSetUp2FA({
+    requires2FASetup: userWith2FA?.requires2FASetup === true,
+    twoFactorEnabled: userWith2FA?.twoFactorEnabled === true,
+    twoFactorExempt: userWith2FA?.twoFactorExempt === true,
+  });
 
   useEffect(() => {
     if (mustComplete2FA) {
@@ -406,6 +409,7 @@ export default function AuthLayout({
         {/* Main Content */}
         <main className="w-full md:flex-1 md:overflow-y-auto bg-background md:min-h-0">
           <div className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-8">
+            <PaymentFailedBanner church={church} />
             <PageTransition>{children}</PageTransition>
           </div>
         </main>

@@ -246,6 +246,13 @@
       "when": 1797455175255,
       "tag": "0034_statement_bounces",
       "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1797460431430,
+      "tag": "0035_enable_rls",
+      "breakpoints": true
     }
   ]
 }

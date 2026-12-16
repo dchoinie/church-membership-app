@@ -551,8 +551,9 @@ export default function SettingsPage() {
                       ? "bg-green-500/10 text-green-600 border border-green-500/20"
                       : "bg-yellow-500/10 text-yellow-600 border border-yellow-500/20"
                   }`}>
-                    {church.subscriptionStatus === "active" ? "Active" : 
-                     church.subscriptionStatus}
+                    {church.subscriptionStatus === "active" ? "Active" :
+                     church.subscriptionStatus === "past_due" ? "Payment failed" :
+                     church.subscriptionStatus === "canceled" ? "Canceled" : "Unpaid"}
                   </span>
                 </div>
                 <span className="text-lg font-bold">

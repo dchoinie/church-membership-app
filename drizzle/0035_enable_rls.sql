@@ -1,0 +1,19 @@
+ALTER TABLE "attendance" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "churches" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "giving" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "giving_categories" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "giving_items" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "giving_statements" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "household" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "invitations" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "members" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "membership_history" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "services" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "subscriptions" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "user_churches" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "account" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "session" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "two_factor" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "two_factor_reset_token" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "user" ENABLE ROW LEVEL SECURITY;--> statement-breakpoint
+ALTER TABLE "verification" ENABLE ROW LEVEL SECURITY;

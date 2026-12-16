@@ -6,10 +6,12 @@
 import type { SubscriptionPlan } from "./permissions";
 import { canManageGivingStatementsRole } from "./permissions";
 import { isSetupComplete } from "./setup-helpers";
+import { mustSetUp2FA } from "./account-security";
 
 /**
  * Check if user can manage giving statements with DB lookup
- * Used in API routes to verify permissions. False if the church's subscription has lapsed.
+ * Used in API routes to verify permissions. False if the church's subscription has
+ * lapsed, or the user still has to verify their email or set up 2FA.
  */
 export async function canManageGivingStatements(
   userId: string,
@@ -23,6 +25,7 @@ export async function canManageGivingStatements(
   try {
     const { db } = await import("@/db");
     const { userChurches, churches } = await import("@/db/schema");
+    const { user } = await import("@/auth-schema");
     const { eq, and } = await import("drizzle-orm");
 
     // Get user's role and church subscription plan
@@ -32,9 +35,14 @@ export async function canManageGivingStatements(
         subscriptionPlan: churches.subscriptionPlan,
         subscriptionStatus: churches.subscriptionStatus,
         pastDueSince: churches.pastDueSince,
+        emailVerified: user.emailVerified,
+        requires2FASetup: user.requires2FASetup,
+        twoFactorEnabled: user.twoFactorEnabled,
+        twoFactorExempt: user.twoFactorExempt,
       })
       .from(userChurches)
       .innerJoin(churches, eq(userChurches.churchId, churches.id))
+      .innerJoin(user, eq(userChurches.userId, user.id))
       .where(and(eq(userChurches.userId, userId), eq(userChurches.churchId, churchId)))
       .limit(1);
 
@@ -42,7 +50,7 @@ export async function canManageGivingStatements(
       return false;
     }
 
-    if (!isSetupComplete(result[0])) {
+    if (!isSetupComplete(result[0]) || !result[0].emailVerified || mustSetUp2FA(result[0])) {
       return false;
     }
 

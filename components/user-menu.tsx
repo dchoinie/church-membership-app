@@ -3,7 +3,7 @@
 import { LogOut, CheckCircle2, XCircle, Building2, Plus, CreditCard } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
-import { apiFetch } from "@/lib/api-client";
+import { openBillingPortal } from "@/lib/billing-portal";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import {
@@ -59,28 +59,7 @@ export function UserMenu() {
 
   const handleManageSubscription = async () => {
     try {
-      // Get current page URL for return URL
-      const returnUrl = window.location.href;
-
-      // Call the Stripe portal API endpoint
-      const response = await apiFetch("/api/stripe/portal", {
-        method: "POST",
-        body: JSON.stringify({ returnUrl }),
-      });
-
-      if (!response.ok) {
-        const data = await response.json();
-        throw new Error(data.error || "Failed to create portal session");
-      }
-
-      const data = await response.json();
-      
-      if (!data.url) {
-        throw new Error("No portal URL returned");
-      }
-
-      // Redirect to Stripe Customer Portal
-      window.location.href = data.url;
+      await openBillingPortal();
     } catch (error) {
       console.error("Failed to open subscription portal:", error);
       alert(

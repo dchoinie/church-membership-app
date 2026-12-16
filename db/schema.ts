@@ -84,6 +84,9 @@ export const subscriptionPlanEnum = pgEnum("subscription_plan_enum", [
   "premium",
 ]);
 
+// Every table has row level security on with no policies. That blocks Supabase's public API, which
+// the app doesn't use for data. The app's own database connection isn't affected. Add
+// .enableRLS() to any new table.
 export const churches = pgTable(
   "churches",
   {
@@ -127,7 +130,7 @@ export const churches = pgTable(
     index("churches_subdomain_idx").on(table.subdomain),
     index("churches_stripe_customer_id_idx").on(table.stripeCustomerId),
   ],
-);
+).enableRLS();
 
 export const subscriptions = pgTable(
   "subscriptions",
@@ -153,7 +156,7 @@ export const subscriptions = pgTable(
     index("subscriptions_church_id_idx").on(table.churchId),
     index("subscriptions_stripe_subscription_id_idx").on(table.stripeSubscriptionId),
   ],
-);
+).enableRLS();
 
 export const invitations = pgTable(
   "invitations",
@@ -170,7 +173,7 @@ export const invitations = pgTable(
   (table) => [
     index("invitations_church_id_idx").on(table.churchId),
   ],
-);
+).enableRLS();
 
 export const userChurches = pgTable(
   "user_churches",
@@ -194,7 +197,7 @@ export const userChurches = pgTable(
     index("user_churches_church_id_idx").on(table.churchId),
     unique("user_churches_user_church_unique").on(table.userId, table.churchId),
   ],
-);
+).enableRLS();
 
 export const household = pgTable(
   "household",
@@ -225,7 +228,7 @@ export const household = pgTable(
   (table) => [
     index("household_church_id_idx").on(table.churchId),
   ],
-);
+).enableRLS();
 
 export const members = pgTable(
   "members",
@@ -278,7 +281,7 @@ export const members = pgTable(
     index("members_email1_idx").on(table.email1),
     unique("members_church_email1_unique").on(table.churchId, table.email1),
   ],
-);
+).enableRLS();
 
 export const membershipHistory = pgTable(
   "membership_history",
@@ -298,7 +301,7 @@ export const membershipHistory = pgTable(
     index("membership_history_member_id_idx").on(table.memberId),
     index("membership_history_changed_at_idx").on(table.changedAt),
   ],
-);
+).enableRLS();
 
 export const givingCategories = pgTable(
   "giving_categories",
@@ -320,7 +323,7 @@ export const givingCategories = pgTable(
     index("giving_categories_church_id_idx").on(table.churchId),
     unique("giving_categories_church_name_unique").on(table.churchId, table.name),
   ],
-);
+).enableRLS();
 
 export const giving = pgTable(
   "giving",
@@ -343,7 +346,7 @@ export const giving = pgTable(
     index("giving_date_given_idx").on(table.dateGiven),
     index("giving_service_id_idx").on(table.serviceId),
   ],
-);
+).enableRLS();
 
 export const givingItems = pgTable(
   "giving_items",
@@ -363,7 +366,7 @@ export const givingItems = pgTable(
     index("giving_items_category_id_idx").on(table.categoryId),
     unique("giving_items_giving_category_unique").on(table.givingId, table.categoryId),
   ],
-);
+).enableRLS();
 
 export const services = pgTable(
   "services",
@@ -386,7 +389,7 @@ export const services = pgTable(
     index("services_service_date_idx").on(table.serviceDate),
     unique("services_church_date_type_unique").on(table.churchId, table.serviceDate, table.serviceType),
   ],
-);
+).enableRLS();
 
 export const attendance = pgTable(
   "attendance",
@@ -411,7 +414,7 @@ export const attendance = pgTable(
     index("attendance_service_id_idx").on(table.serviceId),
     unique("attendance_member_service_unique").on(table.memberId, table.serviceId),
   ],
-);
+).enableRLS();
 
 export const givingStatements = pgTable(
   "giving_statements",
@@ -447,4 +450,4 @@ export const givingStatements = pgTable(
     index("giving_statements_resend_email_id_idx").on(table.resendEmailId),
     unique("giving_statements_household_year_unique").on(table.householdId, table.year),
   ],
-);
+).enableRLS();

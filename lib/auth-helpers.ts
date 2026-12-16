@@ -3,6 +3,7 @@ import { auth } from "@/lib/auth";
 import { db } from "@/db";
 import { user } from "@/auth-schema";
 import { eq } from "drizzle-orm";
+import { assertAccountSecured } from "@/lib/account-security";
 
 /**
  * Check if user is super admin
@@ -36,6 +37,8 @@ export async function requireSuperAdmin(request: Request): Promise<{
   if (!userRecord) {
     throw new Error("USER_NOT_FOUND");
   }
+
+  assertAccountSecured(userRecord);
 
   if (!userRecord.isSuperAdmin) {
     throw new Error("FORBIDDEN");

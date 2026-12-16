@@ -22,7 +22,9 @@ export function sanitizeError(error: unknown): {
       errorMessage === "TENANT_NOT_FOUND" ||
       errorMessage === "USER_NOT_FOUND" ||
       errorMessage === "FORBIDDEN" ||
-      errorMessage === "SUBSCRIPTION_REQUIRED"
+      errorMessage === "SUBSCRIPTION_REQUIRED" ||
+      errorMessage === "EMAIL_NOT_VERIFIED" ||
+      errorMessage === "TWO_FACTOR_SETUP_REQUIRED"
     ) {
       return {
         message: errorMessage,
@@ -139,6 +141,8 @@ function getStatusForError(errorMessage: string): number {
     case "USER_NOT_FOUND":
       return 404;
     case "FORBIDDEN":
+    case "EMAIL_NOT_VERIFIED":
+    case "TWO_FACTOR_SETUP_REQUIRED":
       return 403;
     case "SUBSCRIPTION_REQUIRED":
       return 402;
@@ -191,6 +195,13 @@ export function handleAuthError(error: unknown): NextResponse {
         return NextResponse.json({ error: "User not found" }, { status: 404 });
       case "FORBIDDEN":
         return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+      case "EMAIL_NOT_VERIFIED":
+        return NextResponse.json({ error: "Verify your email address first" }, { status: 403 });
+      case "TWO_FACTOR_SETUP_REQUIRED":
+        return NextResponse.json(
+          { error: "Set up two-factor authentication first" },
+          { status: 403 }
+        );
       case "SUBSCRIPTION_REQUIRED":
         return NextResponse.json({ error: "Subscription required" }, { status: 402 });
     }

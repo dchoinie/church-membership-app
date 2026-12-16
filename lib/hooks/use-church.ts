@@ -10,6 +10,7 @@ export interface Church {
   primaryColor: string | null;
   subscriptionStatus: "active" | "past_due" | "canceled" | "unpaid";
   subscriptionPlan: "basic" | "premium";
+  pastDueSince?: string | null;
   stripeSubscriptionId: string | null;
   stripeCustomerId: string | null;
   phone?: string | null;
@@ -44,6 +45,8 @@ export function useChurch(enabled = true) {
     {
       revalidateOnFocus: true,
       revalidateOnReconnect: true,
+      // While a payment is overdue, keep checking so the warning clears soon after they pay
+      refreshInterval: (church) => (church?.subscriptionStatus === "past_due" ? 30_000 : 0),
     }
   );
 

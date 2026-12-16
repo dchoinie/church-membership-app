@@ -8,6 +8,8 @@ import { churches } from "@/db/schema";
 import { user } from "@/auth-schema";
 import { eq } from "drizzle-orm";
 import { decryptChurch } from "@/lib/encryption";
+import { assertAccountSecured } from "@/lib/account-security";
+import { handleAuthError } from "@/lib/error-handler";
 
 export async function GET(request: Request) {
   try {
@@ -58,6 +60,16 @@ export async function GET(request: Request) {
     const belongs = await verifyUserBelongsToChurch(session.user.id, churchId);
     if (!belongs) {
       return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
+    const userRecord = await db.query.user.findFirst({
+      where: eq(user.id, session.user.id),
+    });
+    try {
+      if (!userRecord) throw new Error("USER_NOT_FOUND");
+      assertAccountSecured(userRecord);
+    } catch (error) {
+      return handleAuthError(error);
     }
 
     const church = await db.query.churches.findFirst({
