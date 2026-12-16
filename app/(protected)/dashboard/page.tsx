@@ -4,23 +4,8 @@ import { useEffect, useState } from "react";
 import useSWR from "swr";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
-import {
-  Users,
-  DollarSign,
-  Calendar,
-  BarChart3,
-  FileText,
-  Settings,
-  ArrowRight,
-  Loader2,
-  Activity,
-  UserPlus,
-  UserMinus,
-  Cross,
-  Building2,
-  TrendingUp,
-  Gift,
-} from "lucide-react";
+import { CalendarCheck, DollarSign, Home, Loader2 } from "lucide-react";
+import { Button } from "@/components/ui/button";
 import {
   Card,
   CardContent,
@@ -28,9 +13,6 @@ import {
   CardHeader,
   CardTitle,
 } from "@/components/ui/card";
-import { Skeleton } from "@/components/ui/skeleton";
-import { Button } from "@/components/ui/button";
-import { ScrollArea } from "@/components/ui/scroll-area";
 import {
   Select,
   SelectContent,
@@ -41,152 +23,30 @@ import {
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { isSetupComplete } from "@/lib/setup-helpers";
-import { Badge } from "@/components/ui/badge";
-import { useChurch } from "@/lib/hooks/use-church";
+import { authClient } from "@/lib/auth-client";
+import { usePermissions } from "@/lib/hooks/use-permissions";
+import { ChurchOverview } from "@/components/dashboard/church-overview";
+import { UpcomingEvents } from "@/components/dashboard/upcoming-events";
+import { RecentActivity } from "@/components/dashboard/recent-activity";
+import { formatCurrency } from "@/components/dashboard/format";
+import type {
+  DashboardStats,
+  RecentGivingByService,
+  RecentService,
+  RecentStatusChange,
+  UpcomingEvent,
+} from "@/components/dashboard/types";
 
-function formatAddress(church: {
-  address?: string | null;
-  city?: string | null;
-  state?: string | null;
-  zip?: string | null;
-}): string {
-  const parts = [church.address, church.city, church.state, church.zip].filter(
-    Boolean
-  );
-  return parts.join(", ");
-}
-
-interface ChurchOverviewCardProps {
-  stats: DashboardStats["metrics"] | null;
-  shouldFetch: boolean;
-}
-
-function ChurchOverviewCard({ stats, shouldFetch }: ChurchOverviewCardProps) {
-  const { church, isLoading: churchLoading, error: churchError } = useChurch(shouldFetch);
-
-  return (
-    <Card className="min-w-0 overflow-hidden">
-      <CardHeader>
-        <CardTitle className="flex items-center gap-2">
-          <Building2 className="h-5 w-5" />
-          Church Overview
-        </CardTitle>
-      </CardHeader>
-      <CardContent className="space-y-3">
-        {churchLoading ? (
-          <div className="space-y-2">
-            <Skeleton className="h-6 w-48" />
-            <Skeleton className="h-4 w-64" />
-            <Skeleton className="h-4 w-32" />
-          </div>
-        ) : churchError ? (
-          <p className="text-sm text-destructive">
-            Failed to load church details. Please refresh the page.
-          </p>
-        ) : church ? (
-          <>
-            {church.name && (
-              <p className="text-lg font-semibold">{church.name}</p>
-            )}
-            {church.denomination && (
-              <p className="text-sm text-muted-foreground">
-                {church.denomination}
-              </p>
-            )}
-            {formatAddress(church) && (
-              <p className="text-sm text-muted-foreground">
-                {formatAddress(church)}
-              </p>
-            )}
-            {stats && (
-              <p className="text-sm">
-                <span className="font-medium">Total Members:</span>{" "}
-                {stats.totalMembers} ({stats.activeMembers} active,{" "}
-                {stats.inactiveMembers} inactive)
-              </p>
-            )}
-          </>
-        ) : (
-          <p className="text-sm text-muted-foreground">No church data available.</p>
-        )}
-      </CardContent>
-    </Card>
-  );
+function getGreeting(): string {
+  const hour = new Date().getHours();
+  if (hour < 12) return "Good morning";
+  if (hour < 17) return "Good afternoon";
+  return "Good evening";
 }
 
 interface Church {
   subscriptionStatus: "active" | "past_due" | "canceled" | "unpaid";
   stripeSubscriptionId: string | null;
-  name?: string;
-  denomination?: string | null;
-  address?: string | null;
-  city?: string | null;
-  state?: string | null;
-  zip?: string | null;
-}
-
-interface DashboardStats {
-  metrics: {
-    totalMembers: number;
-    thisMonthGiving: number;
-    thisYearGiving: number;
-    recentServicesCount: number;
-    averageAttendance: number;
-    activeMembers: number;
-    inactiveMembers: number;
-  };
-  trends: {
-    monthlyGiving: Array<{ month: string; amount: number }>;
-    monthlyAttendance: Array<{ month: string; average: number }>;
-  };
-}
-
-interface RecentStatusChange {
-  id: string;
-  firstName: string;
-  lastName: string;
-  changeType:
-    | "transfer_in"
-    | "transfer_out"
-    | "received"
-    | "removed"
-    | "deceased";
-  date: string;
-  receivedBy?: string;
-  removedBy?: string;
-  householdName: string | null;
-}
-
-interface RecentService {
-  serviceId: string;
-  serviceDate: string;
-  serviceType: string;
-  serviceTime: string | null;
-  attendeesCount: number;
-  communionCount: number;
-}
-
-interface RecentGivingByService {
-  serviceId: string;
-  serviceDate: string;
-  serviceType: string;
-  serviceTime: string | null;
-  categoryTotals: Array<{
-    categoryId: string;
-    categoryName: string;
-    amount: number;
-  }>;
-  totalAmount: number;
-}
-
-interface UpcomingEvent {
-  type: string;
-  label: string;
-  date: string;
-  memberId?: string;
-  householdId?: string;
-  memberName?: string;
-  householdName?: string;
 }
 
 interface AttendanceMonthlyTrend {
@@ -207,6 +67,9 @@ type TrendsDateRange = "6months" | "ytd" | "3months" | "custom";
 export default function Dashboard() {
   const searchParams = useSearchParams();
   const router = useRouter();
+  const { data: session } = authClient.useSession();
+  const firstName = session?.user?.name?.trim().split(" ")[0];
+  const { canEditAttendance, canEditGiving, canEditMembers } = usePermissions();
   const checkoutSuccess = searchParams.get("checkout");
   const [isVerifyingSubscription, setIsVerifyingSubscription] = useState(
     checkoutSuccess === "success",
@@ -229,25 +92,25 @@ export default function Dashboard() {
   };
 
   const shouldFetchDashboard = !isVerifyingSubscription;
-  const { data: statsData } = useSWR<DashboardStats>(
+  const { data: statsData, error: statsError } = useSWR<DashboardStats>(
     shouldFetchDashboard ? "/api/dashboard/stats" : null,
     dashboardFetcher,
   );
-  const { data: changesData } = useSWR<{ changes?: RecentStatusChange[] }>(
+  const { data: changesData, error: changesError } = useSWR<{ changes?: RecentStatusChange[] }>(
     shouldFetchDashboard ? "/api/dashboard/recent-status-changes" : null,
     dashboardFetcher,
   );
-  const { data: servicesData } = useSWR<{ services?: RecentService[] }>(
+  const { data: servicesData, error: servicesError } = useSWR<{ services?: RecentService[] }>(
     shouldFetchDashboard ? "/api/dashboard/recent-services" : null,
     dashboardFetcher,
   );
-  const { data: givingByServiceData } = useSWR<{
+  const { data: givingByServiceData, error: givingByServiceError } = useSWR<{
     services?: RecentGivingByService[];
   }>(
     shouldFetchDashboard ? "/api/dashboard/recent-giving-by-service" : null,
     dashboardFetcher,
   );
-  const { data: upcomingEventsData } = useSWR<{
+  const { data: upcomingEventsData, error: upcomingEventsError } = useSWR<{
     events?: UpcomingEvent[];
   }>(
     shouldFetchDashboard ? "/api/dashboard/upcoming-member-events" : null,
@@ -308,20 +171,8 @@ export default function Dashboard() {
     monthlyTrend: GivingMonthlyTrend[];
   }>(shouldFetchDashboard ? givingKey : null, dashboardFetcher);
 
-  const stats = statsData ?? null;
-  const recentChanges = changesData?.changes ?? [];
-  const recentServices = servicesData?.services ?? [];
-  const recentGivingByService = givingByServiceData?.services ?? [];
-  const upcomingEvents = upcomingEventsData?.events ?? [];
   const attendanceTrend = attendanceData?.monthlyTrend ?? [];
   const givingTrend = givingData?.monthlyTrend ?? [];
-
-  const loading =
-    shouldFetchDashboard &&
-    statsData === undefined &&
-    changesData === undefined &&
-    servicesData === undefined &&
-    givingByServiceData === undefined;
 
   // Handle checkout success - poll for subscription update
   useEffect(() => {
@@ -408,92 +259,6 @@ export default function Dashboard() {
     );
   }
 
-  const formatCurrency = (value: number) => {
-    return new Intl.NumberFormat("en-US", {
-      style: "currency",
-      currency: "USD",
-      minimumFractionDigits: 0,
-      maximumFractionDigits: 0,
-    }).format(value);
-  };
-
-  const formatDate = (dateString: string) => {
-    try {
-      // Date-only strings ("YYYY-MM-DD") must be parsed as local dates, not UTC -
-      // new Date("YYYY-MM-DD") parses as UTC midnight, which toLocaleDateString then
-      // renders a day early in any timezone behind UTC.
-      const match = dateString.match(/^(\d{4})-(\d{2})-(\d{2})$/);
-      const date = match
-        ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
-        : new Date(dateString);
-      return date.toLocaleDateString("en-US", {
-        month: "short",
-        day: "numeric",
-        year: "numeric",
-      });
-    } catch {
-      return dateString;
-    }
-  };
-
-  const formatServiceType = (type: string) => {
-    const types: Record<string, string> = {
-      divine_service: "Divine Service",
-      midweek_lent: "Midweek Lent",
-      midweek_advent: "Midweek Advent",
-      festival: "Festival",
-    };
-    return types[type] || type;
-  };
-
-  const formatChangeType = (
-    changeType: RecentStatusChange["changeType"],
-  ): string => {
-    const types: Record<string, string> = {
-      transfer_in: "Transfer In",
-      transfer_out: "Transfer Out",
-      received: "Received",
-      removed: "Removed",
-      deceased: "Deceased",
-    };
-    return types[changeType] || changeType;
-  };
-
-  const getChangeTypeIcon = (
-    changeType: RecentStatusChange["changeType"],
-  ) => {
-    switch (changeType) {
-      case "transfer_in":
-        return <UserPlus className="h-4 w-4" />;
-      case "transfer_out":
-        return <UserMinus className="h-4 w-4" />;
-      case "received":
-        return <UserPlus className="h-4 w-4" />;
-      case "removed":
-        return <UserMinus className="h-4 w-4" />;
-      case "deceased":
-        return <Cross className="h-4 w-4" />;
-      default:
-        return <Activity className="h-4 w-4" />;
-    }
-  };
-
-  const getChangeTypeColor = (
-    changeType: RecentStatusChange["changeType"],
-  ): string => {
-    switch (changeType) {
-      case "transfer_in":
-      case "received":
-        return "bg-green-500/10 text-green-700 dark:text-green-400 border-green-500/20";
-      case "transfer_out":
-      case "removed":
-      case "deceased":
-        return "bg-red-500/10 text-red-700 dark:text-red-400 border-red-500/20";
-      default:
-        return "bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20";
-    }
-  };
-
   // Trends summary calculations
   const totalServices = attendanceTrend.reduce(
     (sum, m) => sum + m.serviceCount,
@@ -517,312 +282,79 @@ export default function Dashboard() {
     givingMonthCount > 0 ? totalGiving / givingMonthCount : 0;
 
   return (
-    <div className="space-y-6 -my-8 min-w-0">
+    <div className="min-w-0 space-y-6">
       {/* Header */}
-      <div className="pt-4 md:pt-8">
-        <h1 className="text-2xl md:text-3xl font-bold">Dashboard</h1>
-        <p className="text-muted-foreground mt-2 text-sm md:text-base">
-          Welcome to your Simple Church Tools Dashboard
-        </p>
-      </div>
-
-      {/* Church Overview and Upcoming Member Events - Grid */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6 min-w-0">
-        <ChurchOverviewCard
-          stats={stats?.metrics ?? null}
-          shouldFetch={shouldFetchDashboard}
-        />
-
-        <Card className="min-w-0 overflow-hidden">
-          <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-            <CardTitle className="flex items-center gap-2">
-              <Gift className="h-5 w-5" />
-              Upcoming Member Events
-            </CardTitle>
-            <Button asChild variant="outline" size="sm" className="shrink-0">
-              <Link href="/membership">View All</Link>
-            </Button>
-          </CardHeader>
-          <CardContent>
-            <ScrollArea className="h-[220px]">
-              {loading || (shouldFetchDashboard && upcomingEventsData === undefined) ? (
-                <div className="space-y-3">
-                  {[1, 2, 3, 4, 5].map((i) => (
-                    <Skeleton key={i} className="h-16 w-full" />
-                  ))}
-                </div>
-              ) : upcomingEvents.length > 0 ? (
-                <div className="space-y-3">
-                  {upcomingEvents.map((event, idx) => {
-                    const linkHref = event.memberId
-                      ? `/membership/${event.memberId}`
-                      : event.householdId
-                        ? `/membership/household/${event.householdId}`
-                        : undefined;
-                    const displayName =
-                      event.memberName ||
-                      event.householdName ||
-                      "Unknown";
-                    const content = (
-                      <div className="flex flex-col gap-1 p-3 rounded-lg border">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <Badge
-                            variant="outline"
-                            className="text-xs bg-blue-500/10 text-blue-700 dark:text-blue-400 border-blue-500/20"
-                          >
-                            {event.label}
-                          </Badge>
-                          <span className="font-medium text-sm truncate">
-                            {displayName}
-                          </span>
-                        </div>
-                        <p className="text-xs text-muted-foreground">
-                          {formatDate(event.date)}
-                        </p>
-                      </div>
-                    );
-                    return linkHref ? (
-                      <Link
-                        key={`${event.type}-${event.date}-${idx}`}
-                        href={linkHref}
-                        className="block hover:bg-accent transition-colors rounded-lg"
-                      >
-                        {content}
-                      </Link>
-                    ) : (
-                      <div
-                        key={`${event.type}-${event.date}-${idx}`}
-                        className="block"
-                      >
-                        {content}
-                      </div>
-                    );
-                  })}
-                </div>
-              ) : (
-                <div className="text-center text-muted-foreground py-8">
-                  No upcoming events in the next 90 days
-                </div>
-              )}
-            </ScrollArea>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Recent Activity */}
-      <div className="space-y-4">
-        <h2 className="text-xl font-semibold">Recent Activity</h2>
-        <div className="grid gap-6 grid-cols-1 md:grid-cols-3 min-w-0">
-          {/* Recent Services Module */}
-          <Card className="min-w-0 overflow-hidden">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 min-w-0">
-                <Calendar className="h-5 w-5 shrink-0" />
-                <CardTitle className="truncate">Recent Services</CardTitle>
-              </div>
-              <Button asChild variant="outline" size="sm" className="shrink-0">
-                <Link href="/attendance">View All</Link>
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <ScrollArea className="h-[300px]">
-                {loading ? (
-                  <div className="space-y-3">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <Skeleton key={i} className="h-20 w-full" />
-                    ))}
-                  </div>
-                ) : recentServices.length > 0 ? (
-                  <div className="space-y-3">
-                    {recentServices.map((service) => (
-                      <Link
-                        key={service.serviceId}
-                        href={`/attendance/service/${service.serviceId}`}
-                        className="block p-3 rounded-lg border hover:bg-accent transition-colors"
-                      >
-                        <div className="flex items-start justify-between">
-                          <div className="flex-1">
-                            <p className="font-medium text-sm">
-                              {formatServiceType(service.serviceType)}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-1">
-                              {formatDate(service.serviceDate)}
-                            </p>
-                          </div>
-                          <div className="text-right ml-4">
-                            <p className="font-semibold text-sm">
-                              {service.attendeesCount}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              attended
-                            </p>
-                            <p className="font-semibold text-sm mt-1">
-                              {service.communionCount}
-                            </p>
-                            <p className="text-xs text-muted-foreground">
-                              communion
-                            </p>
-                          </div>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center text-muted-foreground py-8">
-                    No recent services
-                  </div>
-                )}
-              </ScrollArea>
-            </CardContent>
-          </Card>
-
-          {/* Recent Membership Changes Module */}
-          <Card className="min-w-0 overflow-hidden">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 min-w-0">
-                <Users className="h-5 w-5 shrink-0" />
-                <CardTitle className="truncate">Membership Changes</CardTitle>
-              </div>
-              <Button asChild variant="outline" size="sm" className="shrink-0">
-                <Link href="/membership">View All</Link>
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <ScrollArea className="h-[300px]">
-                {loading ? (
-                  <div className="space-y-3">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <Skeleton key={i} className="h-20 w-full" />
-                    ))}
-                  </div>
-                ) : recentChanges.length > 0 ? (
-                  <div className="space-y-3">
-                    {recentChanges.map((change) => (
-                      <Link
-                        key={`${change.id}-${change.changeType}-${change.date}`}
-                        href={`/membership/${change.id}`}
-                        className="block p-3 rounded-lg border hover:bg-accent transition-colors"
-                      >
-                        <div className="flex items-start justify-between gap-2">
-                          <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2 mb-1">
-                              <Badge
-                                variant="outline"
-                                className={`${getChangeTypeColor(change.changeType)} text-xs`}
-                              >
-                                <span className="flex items-center gap-1">
-                                  {getChangeTypeIcon(change.changeType)}
-                                  {formatChangeType(change.changeType)}
-                                </span>
-                              </Badge>
-                            </div>
-                            <p className="font-medium text-sm truncate">
-                              {change.firstName} {change.lastName}
-                            </p>
-                            <p className="text-xs text-muted-foreground mt-1">
-                              {formatDate(change.date)}
-                            </p>
-                          </div>
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center text-muted-foreground py-8">
-                    No recent membership changes
-                  </div>
-                )}
-              </ScrollArea>
-            </CardContent>
-          </Card>
-
-          {/* Recent Giving by Service Module */}
-          <Card className="min-w-0 overflow-hidden">
-            <CardHeader className="flex flex-row items-center justify-between gap-2 flex-wrap">
-              <div className="flex items-center gap-2 min-w-0">
-                <DollarSign className="h-5 w-5 shrink-0" />
-                <CardTitle className="truncate">Giving by Service</CardTitle>
-              </div>
-              <Button asChild variant="outline" size="sm" className="shrink-0">
-                <Link href="/giving">View All</Link>
-              </Button>
-            </CardHeader>
-            <CardContent>
-              <ScrollArea className="h-[300px]">
-                {loading ? (
-                  <div className="space-y-3">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <Skeleton key={i} className="h-20 w-full" />
-                    ))}
-                  </div>
-                ) : recentGivingByService.length > 0 ? (
-                  <div className="space-y-3">
-                    {recentGivingByService.map((service) => (
-                      <Link
-                        key={service.serviceId}
-                        href={`/attendance/service/${service.serviceId}`}
-                        className="block p-3 rounded-lg border hover:bg-accent transition-colors"
-                      >
-                        <div className="space-y-2">
-                          <div className="flex items-center justify-between">
-                            <div>
-                              <p className="font-medium text-sm">
-                                {formatServiceType(service.serviceType)}
-                              </p>
-                              <p className="text-xs text-muted-foreground">
-                                {formatDate(service.serviceDate)}
-                              </p>
-                            </div>
-                            <p className="font-semibold text-sm">
-                              {formatCurrency(service.totalAmount)}
-                            </p>
-                          </div>
-                          {service.categoryTotals.length > 0 && (
-                            <div className="flex flex-wrap gap-1 mt-2">
-                              {service.categoryTotals
-                                .slice(0, 3)
-                                .map((category) => (
-                                  <Badge
-                                    key={category.categoryId}
-                                    variant="secondary"
-                                    className="text-xs"
-                                  >
-                                    {category.categoryName}:{" "}
-                                    {formatCurrency(category.amount)}
-                                  </Badge>
-                                ))}
-                              {service.categoryTotals.length > 3 && (
-                                <Badge variant="secondary" className="text-xs">
-                                  +{service.categoryTotals.length - 3} more
-                                </Badge>
-                              )}
-                            </div>
-                          )}
-                        </div>
-                      </Link>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="text-center text-muted-foreground py-8">
-                    No recent giving records
-                  </div>
-                )}
-              </ScrollArea>
-            </CardContent>
-          </Card>
+      <div className="flex flex-wrap items-end justify-between gap-4">
+        <div>
+          <h1 className="text-2xl md:text-3xl font-bold">Dashboard</h1>
+          <p className="text-muted-foreground mt-2 text-sm md:text-base">
+            {getGreeting()}
+            {firstName ? `, ${firstName}` : ""}. It&apos;s{" "}
+            {new Date().toLocaleDateString("en-US", {
+              weekday: "long",
+              month: "long",
+              day: "numeric",
+            })}
+            .
+          </p>
         </div>
+        {/* ?new=1 opens the create dialog on the destination page */}
+        <div className="flex w-full flex-col gap-2 sm:w-auto sm:flex-row sm:flex-wrap">
+          {canEditAttendance && (
+            <Button asChild>
+              <Link href="/attendance?new=1">
+                <CalendarCheck />
+                Record attendance
+              </Link>
+            </Button>
+          )}
+          {canEditGiving && (
+            <Button asChild variant="outline">
+              <Link href="/giving?new=1">
+                <DollarSign />
+                Enter giving
+              </Link>
+            </Button>
+          )}
+          {canEditMembers && (
+            <Button asChild variant="outline">
+              <Link href="/membership?new=1">
+                <Home />
+                Add household
+              </Link>
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <ChurchOverview
+        stats={statsData ?? null}
+        statsError={!!statsError}
+        shouldFetch={shouldFetchDashboard}
+      />
+
+      <div className="grid min-w-0 grid-cols-1 gap-6 xl:grid-cols-[minmax(0,5fr)_minmax(0,3fr)]">
+        <RecentActivity
+          services={servicesData && (servicesData.services ?? [])}
+          servicesError={!!servicesError}
+          giving={givingByServiceData && (givingByServiceData.services ?? [])}
+          givingError={!!givingByServiceError}
+          changes={changesData && (changesData.changes ?? [])}
+          changesError={!!changesError}
+        />
+        <UpcomingEvents
+          events={upcomingEventsData && (upcomingEventsData.events ?? [])}
+          error={!!upcomingEventsError}
+        />
       </div>
 
       {/* Trends Section */}
       <Card className="min-w-0 overflow-hidden">
         <CardHeader className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
           <div>
-            <CardTitle className="flex items-center gap-2">
-              <TrendingUp className="h-5 w-5" />
-              Trends
-            </CardTitle>
-            <CardDescription>
-              Compact summary for the selected period
+            <CardTitle>Trends</CardTitle>
+            <CardDescription className="mt-2">
+              Summary for the selected period
             </CardDescription>
           </div>
           <div className="flex flex-col sm:flex-row gap-2">
@@ -883,11 +415,11 @@ export default function Dashboard() {
             ) : (
               <>
                 <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                  <div className="rounded-lg border p-4">
+                  <div className="rounded-lg bg-muted p-4">
                     <p className="text-sm font-medium text-muted-foreground">
                       Attendance
                     </p>
-                    <p className="text-2xl font-bold mt-1">
+                    <p className="text-2xl font-semibold tracking-tight mt-1">
                       {avgAttendancePerService.toFixed(1)}
                     </p>
                     <p className="text-xs text-muted-foreground">
@@ -895,11 +427,11 @@ export default function Dashboard() {
                       {totalServices > 0 && ` (${totalServices} services)`}
                     </p>
                   </div>
-                  <div className="rounded-lg border p-4">
+                  <div className="rounded-lg bg-muted p-4">
                     <p className="text-sm font-medium text-muted-foreground">
                       Giving
                     </p>
-                    <p className="text-2xl font-bold mt-1">
+                    <p className="text-2xl font-semibold tracking-tight mt-1">
                       {formatCurrency(totalGiving)}
                     </p>
                     <p className="text-xs text-muted-foreground">
@@ -908,11 +440,11 @@ export default function Dashboard() {
                         ` (avg ${formatCurrency(avgGivingPerMonth)}/mo)`}
                     </p>
                   </div>
-                  <div className="rounded-lg border p-4">
+                  <div className="rounded-lg bg-muted p-4">
                     <p className="text-sm font-medium text-muted-foreground">
                       Communion
                     </p>
-                    <p className="text-2xl font-bold mt-1">
+                    <p className="text-2xl font-semibold tracking-tight mt-1">
                       {communionPct.toFixed(1)}%
                     </p>
                     <p className="text-xs text-muted-foreground">
@@ -937,132 +469,6 @@ export default function Dashboard() {
           )}
         </CardContent>
       </Card>
-
-      {/* Quick Actions */}
-      <div className="pb-8 md:pb-12 min-w-0">
-        <h2 className="text-xl font-semibold mb-4">Quick Actions</h2>
-        <div className="grid gap-4 md:gap-6 grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 min-w-0">
-          <Link href="/membership">
-            <Card className="h-full transition-all hover:shadow-lg hover:border-primary cursor-pointer group">
-              <CardContent className="p-4 md:p-5">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-                    <Users className="h-4 w-4 md:h-5 md:w-5 text-primary" />
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
-                </div>
-                <h2 className="text-base md:text-lg font-semibold mb-1">
-                  Member Directory
-                </h2>
-                <p className="text-xs md:text-sm text-muted-foreground">
-                  View and manage all church members, their contact information,
-                  and household details.
-                </p>
-              </CardContent>
-            </Card>
-          </Link>
-
-          <Link href="/giving">
-            <Card className="h-full transition-all hover:shadow-lg hover:border-primary cursor-pointer group">
-              <CardContent className="p-4 md:p-5">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-                    <DollarSign className="h-4 w-4 md:h-5 md:w-5 text-primary" />
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
-                </div>
-                <h2 className="text-base md:text-lg font-semibold mb-1">
-                  Giving
-                </h2>
-                <p className="text-xs md:text-sm text-muted-foreground">
-                  Track and manage all donations, including current, mission,
-                  memorials, debt, school, and miscellaneous giving.
-                </p>
-              </CardContent>
-            </Card>
-          </Link>
-
-          <Link href="/attendance">
-            <Card className="h-full transition-all hover:shadow-lg hover:border-primary cursor-pointer group">
-              <CardContent className="p-4 md:p-5">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-                    <Calendar className="h-4 w-4 md:h-5 md:w-5 text-primary" />
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
-                </div>
-                <h2 className="text-base md:text-lg font-semibold mb-1">
-                  Attendance
-                </h2>
-                <p className="text-xs md:text-sm text-muted-foreground">
-                  Record and track member attendance for services and communion
-                  participation.
-                </p>
-              </CardContent>
-            </Card>
-          </Link>
-
-          <Link href="/analytics">
-            <Card className="h-full transition-all hover:shadow-lg hover:border-primary cursor-pointer group">
-              <CardContent className="p-4 md:p-5">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-                    <BarChart3 className="h-4 w-4 md:h-5 md:w-5 text-primary" />
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
-                </div>
-                <h2 className="text-base md:text-lg font-semibold mb-1">
-                  Analytics
-                </h2>
-                <p className="text-xs md:text-sm text-muted-foreground">
-                  View comprehensive analytics and visualizations for
-                  attendance, demographics, and giving trends.
-                </p>
-              </CardContent>
-            </Card>
-          </Link>
-
-          <Link href="/reports">
-            <Card className="h-full transition-all hover:shadow-lg hover:border-primary cursor-pointer group">
-              <CardContent className="p-4 md:p-5">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-                    <FileText className="h-4 w-4 md:h-5 md:w-5 text-primary" />
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
-                </div>
-                <h2 className="text-base md:text-lg font-semibold mb-1">
-                  Reports
-                </h2>
-                <p className="text-xs md:text-sm text-muted-foreground">
-                  Generate and download detailed reports for giving,
-                  membership, and other church data.
-                </p>
-              </CardContent>
-            </Card>
-          </Link>
-
-          <Link href="/manage-admin-access">
-            <Card className="h-full transition-all hover:shadow-lg hover:border-primary cursor-pointer group">
-              <CardContent className="p-4 md:p-5">
-                <div className="flex items-start justify-between mb-2">
-                  <div className="p-2 rounded-lg bg-primary/10 group-hover:bg-primary/20 transition-colors">
-                    <Settings className="h-4 w-4 md:h-5 md:w-5 text-primary" />
-                  </div>
-                  <ArrowRight className="h-4 w-4 text-muted-foreground group-hover:text-primary group-hover:translate-x-1 transition-all" />
-                </div>
-                <h2 className="text-base md:text-lg font-semibold mb-1">
-                  Manage Admin Access
-                </h2>
-                <p className="text-xs md:text-sm text-muted-foreground">
-                  Invite new administrators, view all admin users, and manage
-                  access permissions for Simple Church Tools.
-                </p>
-              </CardContent>
-            </Card>
-          </Link>
-        </div>
-      </div>
     </div>
   );
 }

@@ -19,6 +19,7 @@ import {
   ResponsiveContainer,
 } from "recharts";
 
+import { PageHeader } from "@/components/page-header";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
@@ -435,15 +436,11 @@ export default function AnalyticsPage() {
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold">Analytics</h1>
-        <p className="text-muted-foreground mt-2 text-sm md:text-base">
-          Comprehensive insights into membership, giving, and attendance
-          {(analytics || givingAnalytics) && (analytics?.year || givingAnalytics?.year) 
-            ? ` for ${analytics?.year || givingAnalytics?.year || new Date().getFullYear()}`
-            : ""}
-        </p>
-      </div>
+      <PageHeader
+        icon={BarChart3Icon}
+        title="Analytics"
+        description={`Membership, giving and attendance trends for ${analytics?.year || givingAnalytics?.year || new Date().getFullYear()}.`}
+      />
 
       <Tabs defaultValue="membership" className="w-full">
         <TabsList className="w-full md:w-auto overflow-x-auto">

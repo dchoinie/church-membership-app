@@ -9,6 +9,8 @@ import { UserMenu } from "@/components/user-menu";
 import { AdminSidebar } from "@/components/admin-sidebar";
 import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
 import { ChurchSwitcher } from "@/components/church-switcher";
+import { ChurchMark } from "@/components/church-mark";
+import { SidebarNavLink } from "@/components/sidebar-nav-link";
 import { Button } from "@/components/ui/button";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { useChurch } from "@/lib/hooks/use-church";
@@ -27,13 +29,23 @@ interface Church {
   primaryColor: string | null;
 }
 
-const navItems = [
-  { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
-  { label: "Member Directory", href: "/membership", icon: Users },
-  { label: "Giving", href: "/giving", icon: DollarSign },
-  { label: "Attendance", href: "/attendance", icon: CalendarCheck },
-  { label: "Analytics", href: "/analytics", icon: BarChart3 },
-  { label: "Reports", href: "/reports", icon: FileText },
+const navSections = [
+  {
+    label: "Manage",
+    items: [
+      { label: "Dashboard", href: "/dashboard", icon: LayoutDashboard },
+      { label: "Member Directory", href: "/membership", icon: Users },
+      { label: "Giving", href: "/giving", icon: DollarSign },
+      { label: "Attendance", href: "/attendance", icon: CalendarCheck },
+    ],
+  },
+  {
+    label: "Insights",
+    items: [
+      { label: "Analytics", href: "/analytics", icon: BarChart3 },
+      { label: "Reports", href: "/reports", icon: FileText },
+    ],
+  },
 ];
 
 const publicRoutes = ["/", "/login", "/forgot-password", "/reset-password", "/verify-email", "/privacy", "/terms", "/about"];
@@ -54,107 +66,95 @@ function SidebarContent({
 }) {
   const { canManageUsers, isSuperAdmin, isLoading: permissionsLoading } = usePermissions();
   const churchName = church?.name || "Simple Church Tools";
-  
+  const isActive = (href: string) =>
+    pathname === href || pathname.startsWith(href + "/");
+
   return (
     <>
       <div className="border-b border-sidebar-border px-3 py-4 shrink-0 space-y-3">
-        <ChurchSwitcher />
-        <div className="px-3 text-lg font-semibold">
-          {churchName}
+        <div className="flex items-center gap-3 px-3">
+          <ChurchMark church={church} className="size-9 rounded-lg" />
+          <div className="min-w-0">
+            <div className="text-sm font-semibold leading-snug text-sidebar-accent-foreground">
+              {churchName}
+            </div>
+            {church && (
+              <div className="text-xs opacity-70">Simple Church Tools</div>
+            )}
+          </div>
         </div>
+        <ChurchSwitcher />
       </div>
-      <nav className="flex flex-1 flex-col gap-1 px-3 py-4 overflow-y-auto">
+      <nav className="flex flex-1 flex-col px-3 py-4 overflow-y-auto">
         {hideNavLinks ? (
           // Setup mode - no nav links until subscription is active
-          <div className="mt-auto px-3">
+          <div className="mt-auto">
             <UserMenu />
           </div>
         ) : permissionsLoading ? (
           // Show loading state - don't show any nav items until permissions are loaded
           <div className="flex items-center justify-center py-8">
-            <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            <Loader2 className="h-5 w-5 animate-spin opacity-70" />
           </div>
         ) : (
           // Show all nav items once permissions are loaded
           <>
-            {navItems.map((item) => {
-              const isActive = pathname === item.href || pathname.startsWith(item.href + "/");
-              const Icon = item.icon;
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={onNavigate}
-                  className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-                    isActive
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-                      : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <Icon className="size-4" />
-                  {item.label}
-                </Link>
-              );
-            })}
-            <div className="mt-auto">
+            {navSections.map((section) => (
+              <div key={section.label} className="mb-5 space-y-1">
+                <p className="px-3 pb-1 text-xs font-medium opacity-70">
+                  {section.label}
+                </p>
+                {section.items.map((item) => (
+                  <SidebarNavLink
+                    key={item.href}
+                    {...item}
+                    isActive={isActive(item.href)}
+                    onNavigate={onNavigate}
+                  />
+                ))}
+              </div>
+            ))}
+            <div className="mt-auto space-y-1">
+              <p className="px-3 pb-1 text-xs font-medium opacity-70">
+                {/* Without admin access, Support is the only link here */}
+                {canManageUsers || isSuperAdmin ? "Settings & Support" : "Help"}
+              </p>
               {canManageUsers && (
-                <Link
+                <SidebarNavLink
                   href="/settings"
-                  onClick={onNavigate}
-                  className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-                    pathname === "/settings" || pathname.startsWith("/settings/")
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-                      : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <Settings className="size-4" />
-                  Church Settings
-                </Link>
+                  label="Church Settings"
+                  icon={Settings}
+                  isActive={isActive("/settings")}
+                  onNavigate={onNavigate}
+                />
               )}
               {(canManageUsers || isSuperAdmin) && (
-                <Link
+                <SidebarNavLink
                   href="/manage-admin-access"
-                  onClick={onNavigate}
-                  className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-                    pathname === "/manage-admin-access" || pathname.startsWith("/manage-admin-access/")
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-                      : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <Shield className="size-4" />
-                  Manage Admin Access
-                </Link>
+                  label="Manage Admin Access"
+                  icon={Shield}
+                  isActive={isActive("/manage-admin-access")}
+                  onNavigate={onNavigate}
+                />
               )}
               {isSuperAdmin && (
-                <Link
+                <SidebarNavLink
                   href="/admin"
-                  onClick={onNavigate}
-                  className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-                    pathname === "/admin" || pathname.startsWith("/admin/")
-                      ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-                      : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                  }`}
-                >
-                  <ShieldCheck className="size-4" />
-                  Super Admin
-                </Link>
+                  label="Super Admin"
+                  icon={ShieldCheck}
+                  isActive={isActive("/admin")}
+                  onNavigate={onNavigate}
+                />
               )}
-              <Link
+              <SidebarNavLink
                 href="/support"
-                onClick={onNavigate}
-                className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-                  pathname === "/support" || pathname.startsWith("/support/")
-                    ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-                    : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-                }`}
-              >
-                <HelpCircle className="size-4" />
-                Support
-              </Link>
-              <hr className="border-sidebar-border my-4" />
-              <div className="px-3">
-                <UserMenu />
-              </div>
+                label="Support"
+                icon={HelpCircle}
+                isActive={isActive("/support")}
+                onNavigate={onNavigate}
+              />
+              <hr className="border-sidebar-border my-3" />
+              <UserMenu />
             </div>
           </>
         )}
@@ -288,7 +288,7 @@ export default function AuthLayout({
             variant="ghost"
             size="icon"
             onClick={() => setMobileMenuOpen(true)}
-            className="text-sidebar-foreground"
+            className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
             <Menu className="size-5" />
             <span className="sr-only">Open menu</span>
@@ -296,7 +296,7 @@ export default function AuthLayout({
         </div>
 
         <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground border-sidebar-border">
+          <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground border-sidebar-border [&>button]:bg-transparent!">
             <SheetHeader className="sr-only">
               <SheetTitle>Admin Menu</SheetTitle>
             </SheetHeader>
@@ -311,7 +311,7 @@ export default function AuthLayout({
         </aside>
 
         <main className="w-full md:flex-1 md:overflow-y-auto bg-background md:min-h-0">
-          <div className="mx-auto w-full max-w-6xl px-4 py-6 md:py-8">
+          <div className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-8">
             <PageTransition>{children}</PageTransition>
           </div>
         </main>
@@ -332,7 +332,7 @@ export default function AuthLayout({
             variant="ghost"
             size="icon"
             onClick={() => setMobileMenuOpen(true)}
-            className="text-sidebar-foreground"
+            className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
             <Menu className="size-5" />
             <span className="sr-only">Open menu</span>
@@ -341,7 +341,7 @@ export default function AuthLayout({
 
         {/* Mobile Sidebar (Sheet) */}
         <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground border-sidebar-border">
+          <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground border-sidebar-border [&>button]:bg-transparent!">
             <SheetHeader className="sr-only">
               <SheetTitle>Navigation Menu</SheetTitle>
             </SheetHeader>
@@ -358,7 +358,7 @@ export default function AuthLayout({
 
         {/* Main Content */}
         <main className="w-full md:flex-1 md:overflow-y-auto bg-background md:min-h-0">
-          <div className="mx-auto w-full max-w-6xl px-4 py-6 md:py-8">
+          <div className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-8">
             <PageTransition>{children}</PageTransition>
           </div>
         </main>
@@ -379,7 +379,7 @@ export default function AuthLayout({
             variant="ghost"
             size="icon"
             onClick={() => setMobileMenuOpen(true)}
-            className="text-sidebar-foreground"
+            className="text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           >
             <Menu className="size-5" />
             <span className="sr-only">Open menu</span>
@@ -388,7 +388,7 @@ export default function AuthLayout({
 
         {/* Mobile Sidebar (Sheet) */}
         <Sheet open={mobileMenuOpen} onOpenChange={setMobileMenuOpen}>
-          <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground border-sidebar-border">
+          <SheetContent side="left" className="w-64 p-0 bg-sidebar text-sidebar-foreground border-sidebar-border [&>button]:bg-transparent!">
             <SheetHeader className="sr-only">
               <SheetTitle>Navigation Menu</SheetTitle>
             </SheetHeader>
@@ -405,7 +405,7 @@ export default function AuthLayout({
 
         {/* Main Content */}
         <main className="w-full md:flex-1 md:overflow-y-auto bg-background md:min-h-0">
-          <div className="mx-auto w-full max-w-6xl px-4 py-6 md:py-8">
+          <div className="mx-auto w-full max-w-7xl px-4 py-6 md:px-8 md:py-8">
             <PageTransition>{children}</PageTransition>
           </div>
         </main>

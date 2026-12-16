@@ -4,6 +4,7 @@ import { useState, useEffect } from "react";
 import useSWR from "swr";
 import { useRouter } from "next/navigation";
 import { useForm } from "react-hook-form";
+import { PageHeader } from "@/components/page-header";
 import { DownloadIcon, EyeIcon, FileTextIcon, Loader2 } from "lucide-react";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 
@@ -64,6 +65,7 @@ import {
   MemberInactivityReportView,
   type MemberInactivityReport,
 } from "@/components/member-inactivity-report-view";
+import { MembershipChangesReport } from "@/components/membership-changes-report";
 
 interface Household {
   id: string;
@@ -797,12 +799,11 @@ export default function ReportsPage() {
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold">Reports</h1>
-        <p className="text-muted-foreground mt-2 text-sm md:text-base">
-          Generate giving and membership reports
-        </p>
-      </div>
+      <PageHeader
+        icon={FileTextIcon}
+        title="Reports"
+        description="Generate giving and membership reports, and individual tax statements."
+      />
 
       {error && (
         <Alert variant="destructive">
@@ -1156,6 +1157,8 @@ export default function ReportsPage() {
             </Form>
           </CardContent>
         </Card>
+
+        <MembershipChangesReport canViewReports={canViewReports} />
 
         {/* Attendance Report Section */}
         <Card>

@@ -4,9 +4,11 @@ import { Fragment, useState, useEffect } from "react";
 import { useSWRConfig } from "swr";
 import { useForm } from "react-hook-form";
 import { format } from "date-fns";
-import { PencilIcon, Loader2, PlusIcon, EyeIcon, TrashIcon, XIcon } from "lucide-react";
+import { CalendarCheck, PencilIcon, Loader2, PlusIcon, EyeIcon, TrashIcon, XIcon } from "lucide-react";
 import Link from "next/link";
 import { usePermissions } from "@/lib/hooks/use-permissions";
+import { PageHeader } from "@/components/page-header";
+import { useCreateDialog } from "@/lib/hooks/use-create-dialog";
 import { useAttendanceMembers, useAttendanceServices } from "@/lib/hooks/use-attendance";
 import { useServices } from "@/lib/hooks/use-services";
 import { apiFetch } from "@/lib/api-client";
@@ -49,7 +51,7 @@ import {
 } from "@/components/ui/pagination";
 import { Input } from "@/components/ui/input";
 import { Checkbox } from "@/components/ui/checkbox";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Label } from "@/components/ui/label";
 import {
   AlertDialog,
@@ -179,7 +181,7 @@ export default function AttendancePage() {
   };
   const [selectedServiceId, setSelectedServiceId] = useState<string>("");
   const [creatingService, setCreatingService] = useState(false);
-  const [createServiceDialogOpen, setCreateServiceDialogOpen] = useState(false);
+  const [createServiceDialogOpen, setCreateServiceDialogOpen] = useCreateDialog();
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedServiceForDelete, setSelectedServiceForDelete] = useState<ServiceWithStats | null>(null);
   const [deleting, setDeleting] = useState(false);
@@ -572,20 +574,29 @@ export default function AttendancePage() {
 
   return (
     <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl md:text-3xl font-bold">Attendance</h1>
-        <p className="text-muted-foreground mt-2 text-sm md:text-base">
-          Track member attendance and communion participation
-        </p>
-      </div>
+      <PageHeader
+        icon={CalendarCheck}
+        title="Attendance"
+        description="Record who attended and communed at each service."
+      />
 
       {/* Input Section */}
       <Card>
-        <CardHeader>
-          <CardTitle className="text-xl md:text-2xl">Record Attendance</CardTitle>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {!selectedServiceId ? (
+        <CardHeader className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between sm:gap-8">
+          <div className="space-y-1.5">
+            <CardTitle className="text-lg md:text-xl">Record Attendance</CardTitle>
+            <CardDescription className="max-w-2xl">
+              {selectedService ? (
+                <>
+                  {formatServiceType(selectedService.serviceType)}, {formatDate(selectedService.serviceDate)}
+                  {selectedService.serviceTime && ` at ${formatTime(selectedService.serviceTime)}`}
+                </>
+              ) : (
+                "Create a service with its date, type and time, then check off who attended and took communion. You can add visitors too."
+              )}
+            </CardDescription>
+          </div>
+          {!selectedServiceId && (
             <Dialog
               open={createServiceDialogOpen}
               onOpenChange={(open) => {
@@ -711,18 +722,10 @@ export default function AttendancePage() {
                 </Form>
               </DialogContent>
             </Dialog>
-            ) : (
-              <p className="text-muted-foreground">Select a service to view attendance records.</p>
-            )}
-          {selectedServiceId && (
-            <>
-              {selectedService && (
-                <div className="text-sm text-muted-foreground mb-4">
-                  Service: {formatDate(selectedService.serviceDate)}
-                  {selectedService.serviceTime && ` at ${formatTime(selectedService.serviceTime)}`} - {formatServiceType(selectedService.serviceType)}
-                </div>
-              )}
-
+          )}
+        </CardHeader>
+        {selectedServiceId && (
+          <CardContent className="space-y-4">
               <div className="border rounded-md max-h-[600px] overflow-auto">
                 <div className="overflow-x-auto">
                   <Table>
@@ -853,9 +856,8 @@ export default function AttendancePage() {
                   "Save Attendance"
                 )}
               </Button>
-            </>
-          )}
-        </CardContent>
+          </CardContent>
+        )}
       </Card>
 
       {/* View Section */}

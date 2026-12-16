@@ -152,7 +152,7 @@ export function ChurchSwitcher() {
       <DropdownMenuTrigger asChild>
         <Button
           variant="ghost"
-          className="w-full justify-between px-3 py-2 h-auto font-normal"
+          className="w-full justify-between px-3 py-2 h-auto font-normal border border-sidebar-border hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
           disabled={isSwitching}
         >
           <div className="flex items-center gap-2 flex-1 min-w-0">
@@ -166,7 +166,7 @@ export function ChurchSwitcher() {
               <div
                 className="w-5 h-5 rounded flex items-center justify-center flex-shrink-0"
                 style={{
-                  backgroundColor: currentChurch?.primaryColor || "#667eea",
+                  backgroundColor: currentChurch?.primaryColor || "var(--navy)",
                 }}
               >
                 <Building2 className="h-3 w-3 text-white" />
@@ -205,7 +205,7 @@ export function ChurchSwitcher() {
                   <div
                     className="w-5 h-5 rounded flex items-center justify-center flex-shrink-0"
                     style={{
-                      backgroundColor: church.primaryColor || "#667eea",
+                      backgroundColor: church.primaryColor || "var(--navy)",
                     }}
                   >
                     <Building2 className="h-3 w-3 text-white" />

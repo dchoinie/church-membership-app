@@ -132,7 +132,7 @@ export function UserMenu() {
             {user.image && (
               <AvatarImage src={user.image} alt={user.name || "User"} />
             )}
-            <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground">
+            <AvatarFallback className="bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
               {getInitials(user.name)}
             </AvatarFallback>
           </Avatar>

@@ -18,7 +18,7 @@ const buttonVariants = cva(
           "bg-accent text-accent-foreground hover:bg-accent/90 shadow-md hover:shadow-lg font-semibold",
         ghost:
           "hover:bg-accent hover:text-accent-foreground dark:hover:bg-accent/50",
-        link: "text-primary underline-offset-4 hover:underline hover:text-accent",
+        link: "text-primary underline-offset-4 hover:underline hover:text-gold",
         gold: "bg-gradient-to-br from-accent via-accent to-accent/90 text-primary-foreground hover:from-accent/95 hover:via-accent hover:to-accent/85 active:from-accent active:via-accent active:to-accent shadow-md hover:shadow-lg active:shadow-sm transition-all duration-200 border border-accent/30 hover:border-accent/40 font-semibold",
       },
       size: {

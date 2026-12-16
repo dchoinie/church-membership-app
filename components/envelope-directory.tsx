@@ -33,6 +33,10 @@ async function directoryFetcher(url: string): Promise<EnvelopeDirectoryMember[]>
   return data.members ?? [];
 }
 
+// One shared array, so the result keeps its identity between renders while there is no data.
+// A new [] each time would re-run any effect that depends on it.
+const NO_MEMBERS: EnvelopeDirectoryMember[] = [];
+
 export function useEnvelopeDirectory(
   enabled: boolean,
   options: { sort?: "name" | "envelope"; includeMissing?: boolean; includeDeceased?: boolean } = {},
@@ -47,7 +51,7 @@ export function useEnvelopeDirectory(
     enabled ? `/api/reports/envelope-directory?${params.toString()}` : null,
     directoryFetcher,
   );
-  return { members: data ?? [], error: error as Error | undefined, isLoading, retry: () => mutate() };
+  return { members: data ?? NO_MEMBERS, error: error as Error | undefined, isLoading, retry: () => mutate() };
 }
 
 const displayFirstName = (member: EnvelopeDirectoryMember) =>

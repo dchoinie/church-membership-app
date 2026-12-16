@@ -5,9 +5,11 @@ import { useSWRConfig } from "swr";
 import { apiFetch } from "@/lib/api-client";
 import { useForm } from "react-hook-form";
 import { format } from "date-fns";
-import { PlusIcon, UploadIcon, DownloadIcon, FileTextIcon, TableIcon, TrashIcon, SettingsIcon, ArrowRight, File } from "lucide-react";
+import { DollarSign, PlusIcon, UploadIcon, DownloadIcon, FileTextIcon, TableIcon, TrashIcon, SettingsIcon, ArrowRight, File } from "lucide-react";
 import Link from "next/link";
 import { usePermissions } from "@/lib/hooks/use-permissions";
+import { PageHeader } from "@/components/page-header";
+import { useCreateDialog } from "@/lib/hooks/use-create-dialog";
 import { useGivingCategories } from "@/lib/hooks/use-giving-categories";
 import { useServices } from "@/lib/hooks/use-services";
 import { useGiving } from "@/lib/hooks/use-giving";
@@ -157,7 +159,7 @@ export default function GivingPage() {
     mutate: mutateGiving,
   } = useGiving(currentPage, 50);
   const [submitting, setSubmitting] = useState(false);
-  const [dialogOpen, setDialogOpen] = useState(false);
+  const [dialogOpen, setDialogOpen] = useCreateDialog();
   const [categoryManagerOpen, setCategoryManagerOpen] = useState(false);
   const [bulkImportDialogOpen, setBulkImportDialogOpen] = useState(false);
   const [importFile, setImportFile] = useState<File | null>(null);
@@ -661,17 +663,12 @@ export default function GivingPage() {
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <div className="space-y-4">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold">Giving</h1>
-          <p className="text-muted-foreground mt-2 text-sm md:text-base">
-            Track giving amounts for members
-          </p>
-          <p className="text-muted-foreground mt-2 text-sm md:text-base">
-            If you use external spreadsheets for initial data entry, you can upload CSV data using the File Import button.
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2">
+      <PageHeader
+        icon={DollarSign}
+        title="Giving"
+        description="Record gifts by envelope number and review recent giving."
+        actions={
+          <>
           {canManageUsers && (
             <GivingCategoryManager
               open={categoryManagerOpen}
@@ -873,12 +870,12 @@ export default function GivingPage() {
             <DialogTrigger asChild>
               <Button variant="outline" className="cursor-pointer">
                 <File className="mr-2 h-4 w-4" />
-                File Import
+                Import CSV
               </Button>
             </DialogTrigger>
             <DialogContent className="max-w-[95vw] md:max-w-4xl max-h-[90vh] overflow-y-auto">
               <DialogHeader>
-                <DialogTitle className="text-lg md:text-xl">File Import Giving Records</DialogTitle>
+                <DialogTitle className="text-lg md:text-xl">Import Giving Records from CSV</DialogTitle>
                 <DialogDescription className="text-sm md:text-base">
                   Upload a CSV file to import multiple giving records at once. The CSV should include envelope numbers (or member IDs), amounts, dates, and optional notes.
                 </DialogDescription>
@@ -1148,8 +1145,9 @@ export default function GivingPage() {
             </DialogContent>
           </Dialog>
           )}
-        </div>
-      </div>
+          </>
+        }
+      />
 
       {(canEditGiving || canViewReports) && (
         <Card>

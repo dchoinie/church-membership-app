@@ -1,8 +1,8 @@
 "use client";
 
 import { usePathname, useRouter } from "next/navigation";
-import Link from "next/link";
 import { LayoutDashboard, Building2, Users, LogOut, Plus } from "lucide-react";
+import { SidebarNavLink } from "@/components/sidebar-nav-link";
 import { authClient } from "@/lib/auth-client";
 import { Avatar, AvatarImage, AvatarFallback } from "@/components/ui/avatar";
 import {
@@ -62,7 +62,7 @@ function AdminUserMenu() {
             {user.image && (
               <AvatarImage src={user.image} alt={user.name || "User"} />
             )}
-            <AvatarFallback className="bg-sidebar-primary text-sidebar-primary-foreground">
+            <AvatarFallback className="bg-sidebar-primary text-xs font-semibold text-sidebar-primary-foreground">
               {getInitials(user.name)}
             </AvatarFallback>
           </Avatar>
@@ -105,48 +105,36 @@ function AdminUserMenu() {
 }
 
 export function AdminSidebar() {
-  const pathname = usePathname();
+  const pathname = usePathname() ?? "";
 
   return (
     <>
       <div className="border-b border-sidebar-border px-3 py-4 shrink-0">
-        <div className="px-3 text-lg font-semibold">Super Admin</div>
+        <div className="px-3 text-lg font-semibold text-sidebar-accent-foreground">Super Admin</div>
       </div>
       <nav className="flex flex-1 flex-col gap-1 px-3 py-4 overflow-y-auto">
-        <Link
+        <SidebarNavLink
           href="/admin"
-          className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-            pathname === "/admin"
-              ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-              : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          }`}
-        >
-          <LayoutDashboard className="size-4" />
-          Dashboard
-        </Link>
-        <Link
+          label="Dashboard"
+          icon={LayoutDashboard}
+          isActive={pathname === "/admin"}
+        />
+        <SidebarNavLink
           href="/admin/churches"
-          className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-            pathname === "/admin/churches" || pathname.startsWith("/admin/churches/")
-              ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-              : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          }`}
-        >
-          <Building2 className="size-4" />
-          Churches
-        </Link>
-        <Link
+          label="Churches"
+          icon={Building2}
+          isActive={
+            pathname === "/admin/churches" ||
+            pathname.startsWith("/admin/churches/")
+          }
+        />
+        <SidebarNavLink
           href="/admin/users"
-          className={`flex items-center gap-2 rounded-md px-4 py-2 text-sm transition-colors ${
-            pathname === "/admin/users"
-              ? "bg-sidebar-primary text-sidebar-primary-foreground font-semibold"
-              : "font-medium hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-          }`}
-        >
-          <Users className="size-4" />
-          Users
-        </Link>
-        <div className="mt-auto pt-4 border-t border-sidebar-border px-3">
+          label="Users"
+          icon={Users}
+          isActive={pathname === "/admin/users"}
+        />
+        <div className="mt-auto pt-4 border-t border-sidebar-border">
           <AdminUserMenu />
         </div>
       </nav>

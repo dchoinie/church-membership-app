@@ -5,11 +5,14 @@ import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { PlusIcon, TrashIcon, PencilIcon, ArrowUpDown, ArrowUp, ArrowDown, DownloadIcon, EyeIcon, File, UsersIcon, UserIcon, ChevronDownIcon, ChevronUpIcon, SearchIcon, Loader2 } from "lucide-react";
 import { usePermissions } from "@/lib/hooks/use-permissions";
+import { PageHeader } from "@/components/page-header";
+import { useCreateDialog } from "@/lib/hooks/use-create-dialog";
 import { useHouseholds, type HouseholdFilters } from "@/lib/hooks/use-households";
 import { useIndividualMembers, type IndividualMemberFilters } from "@/lib/hooks/use-individual-members";
 import { apiFetch } from "@/lib/api-client";
 import { parseCSV, buildCSV } from "@/lib/csv";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
+import { Tabs, TabsContent } from "@/components/ui/tabs";
+import { SlidingTabsList } from "@/components/sliding-tabs-list";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 
 import { Button } from "@/components/ui/button";
@@ -107,7 +110,8 @@ interface PaginationInfo {
 export default function MembershipPage() {
   const router = useRouter();
   const { canEditMembers } = usePermissions();
-  const [createDialogOpen, setCreateDialogOpen] = useState(false);
+  const [activeTab, setActiveTab] = useState("households");
+  const [createDialogOpen, setCreateDialogOpen] = useCreateDialog();
   const [editDialogOpen, setEditDialogOpen] = useState(false);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [selectedHousehold, setSelectedHousehold] = useState<Household | null>(null);
@@ -705,17 +709,12 @@ export default function MembershipPage() {
 
   return (
     <div className="space-y-4 md:space-y-6">
-      <div className="space-y-4">
-        <div>
-          <h1 className="text-2xl md:text-3xl font-bold">Membership</h1>
-          <p className="text-muted-foreground mt-2 text-sm md:text-base">
-            Manage households and their members. To create members, click into the household they are a part of. (Members must be part of a household)
-          </p>
-          <p className="text-muted-foreground mt-2 text-sm md:text-base">
-            If you use external spreadsheets for initial data entry, you can upload CSV data using the File Import button in the Households tab.
-          </p>
-        </div>
-        <div className="flex flex-col sm:flex-row gap-2">
+      <PageHeader
+        icon={UsersIcon}
+        title="Member Directory"
+        description="Every member belongs to a household. Open a household to add people to it."
+        actions={
+          <>
           <Button
             variant="outline"
             onClick={handleExportMembers}
@@ -725,399 +724,17 @@ export default function MembershipPage() {
             <DownloadIcon className="mr-2 h-4 w-4" />
             {exporting ? "Exporting..." : "Export Members"}
           </Button>
-        </div>
-      </div>
-
-      <Tabs defaultValue="households" className="w-full">
-        <TabsList className="w-full md:w-auto overflow-x-auto">
-          <TabsTrigger className="cursor-pointer text-xs md:text-sm" value="households">
-            <UsersIcon className="h-3 w-3 md:h-4 md:w-4 mr-1 md:mr-2" />
-            Households
-          </TabsTrigger>
-          <TabsTrigger className="cursor-pointer text-xs md:text-sm" value="individuals">
-            <UserIcon className="h-3 w-3 md:h-4 md:w-4 mr-1 md:mr-2" />
-            Individual Members
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="households" className="space-y-4 mt-4">
-          <div className="space-y-4">
-            <div className="flex flex-col sm:flex-row gap-2">
-              <div className="relative flex-1">
-                <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
-                <Input
-                  placeholder="Search by name, address, city, state, zip"
-                  value={householdSearchInput}
-                  onChange={(e) => setHouseholdSearchInput(e.target.value)}
-                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), applyHouseholdSearch())}
-                  className="pl-9"
-                />
-              </div>
-              <div className="flex gap-2 shrink-0">
-                <Button variant="default" onClick={applyHouseholdSearch} className="cursor-pointer">
-                  Search
-                </Button>
-                <Button variant="outline" onClick={clearHouseholdFilters} className="cursor-pointer">
-                  Clear
-                </Button>
-              </div>
-            </div>
-            <Collapsible open={householdFiltersOpen} onOpenChange={setHouseholdFiltersOpen}>
-              <CollapsibleTrigger asChild>
-                <Button variant="ghost" size="sm" className="cursor-pointer -ml-2">
-                  {householdFiltersOpen ? <ChevronUpIcon className="h-4 w-4 mr-1" /> : <ChevronDownIcon className="h-4 w-4 mr-1" />}
-                  Advanced filters
-                </Button>
-              </CollapsibleTrigger>
-              <CollapsibleContent>
-                <div className="rounded-lg border bg-muted/30 p-4 mt-2">
-                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
-                    <div className="space-y-1.5">
-                      <label className="text-sm font-medium">Type</label>
-                      <Select
-                        value={householdFiltersDraft.type ?? "all"}
-                        onValueChange={(v) => setHouseholdFiltersDraft((prev) => ({ ...prev, type: v === "all" ? undefined : v }))}
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="All" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="all">All</SelectItem>
-                          <SelectItem value="single">Single</SelectItem>
-                          <SelectItem value="family">Family</SelectItem>
-                          <SelectItem value="married_couple">Married Couple</SelectItem>
-                          <SelectItem value="other">Other</SelectItem>
-                        </SelectContent>
-                      </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-sm font-medium">City</label>
-                      <Input
-                        placeholder="City"
-                        value={householdFiltersDraft.city ?? ""}
-                        onChange={(e) => setHouseholdFiltersDraft((prev) => ({ ...prev, city: e.target.value || undefined }))}
-                        className="w-full"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-sm font-medium">State</label>
-                      <Select
-                        value={householdFiltersDraft.state ?? "all"}
-                        onValueChange={(v) => setHouseholdFiltersDraft((prev) => ({ ...prev, state: v === "all" ? undefined : v }))}
-                      >
-                        <SelectTrigger className="w-full">
-                          <SelectValue placeholder="All" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="all">All</SelectItem>
-                          <SelectItem value="AL">AL</SelectItem>
-                        <SelectItem value="AK">AK</SelectItem>
-                        <SelectItem value="AZ">AZ</SelectItem>
-                        <SelectItem value="AR">AR</SelectItem>
-                        <SelectItem value="CA">CA</SelectItem>
-                        <SelectItem value="CO">CO</SelectItem>
-                        <SelectItem value="CT">CT</SelectItem>
-                        <SelectItem value="DE">DE</SelectItem>
-                        <SelectItem value="FL">FL</SelectItem>
-                        <SelectItem value="GA">GA</SelectItem>
-                        <SelectItem value="HI">HI</SelectItem>
-                        <SelectItem value="ID">ID</SelectItem>
-                        <SelectItem value="IL">IL</SelectItem>
-                        <SelectItem value="IN">IN</SelectItem>
-                        <SelectItem value="IA">IA</SelectItem>
-                        <SelectItem value="KS">KS</SelectItem>
-                        <SelectItem value="KY">KY</SelectItem>
-                        <SelectItem value="LA">LA</SelectItem>
-                        <SelectItem value="ME">ME</SelectItem>
-                        <SelectItem value="MD">MD</SelectItem>
-                        <SelectItem value="MA">MA</SelectItem>
-                        <SelectItem value="MI">MI</SelectItem>
-                        <SelectItem value="MN">MN</SelectItem>
-                        <SelectItem value="MS">MS</SelectItem>
-                        <SelectItem value="MO">MO</SelectItem>
-                        <SelectItem value="MT">MT</SelectItem>
-                        <SelectItem value="NE">NE</SelectItem>
-                        <SelectItem value="NV">NV</SelectItem>
-                        <SelectItem value="NH">NH</SelectItem>
-                        <SelectItem value="NJ">NJ</SelectItem>
-                        <SelectItem value="NM">NM</SelectItem>
-                        <SelectItem value="NY">NY</SelectItem>
-                        <SelectItem value="NC">NC</SelectItem>
-                        <SelectItem value="ND">ND</SelectItem>
-                        <SelectItem value="OH">OH</SelectItem>
-                        <SelectItem value="OK">OK</SelectItem>
-                        <SelectItem value="OR">OR</SelectItem>
-                        <SelectItem value="PA">PA</SelectItem>
-                        <SelectItem value="RI">RI</SelectItem>
-                        <SelectItem value="SC">SC</SelectItem>
-                        <SelectItem value="SD">SD</SelectItem>
-                        <SelectItem value="TN">TN</SelectItem>
-                        <SelectItem value="TX">TX</SelectItem>
-                        <SelectItem value="UT">UT</SelectItem>
-                        <SelectItem value="VT">VT</SelectItem>
-                        <SelectItem value="VA">VA</SelectItem>
-                        <SelectItem value="WA">WA</SelectItem>
-                        <SelectItem value="WV">WV</SelectItem>
-                        <SelectItem value="WI">WI</SelectItem>
-                        <SelectItem value="WY">WY</SelectItem>
-                        <SelectItem value="DC">DC</SelectItem>
-                      </SelectContent>
-                    </Select>
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-sm font-medium">Min members</label>
-                      <Input
-                        type="number"
-                        min={0}
-                        placeholder="Min"
-                        value={householdFiltersDraft.minMembers ?? ""}
-                        onChange={(e) => {
-                          const v = e.target.value === "" ? undefined : parseInt(e.target.value, 10);
-                          setHouseholdFiltersDraft((prev) => ({ ...prev, minMembers: v != null && !isNaN(v) ? v : undefined }));
-                        }}
-                        className="w-full"
-                      />
-                    </div>
-                    <div className="space-y-1.5">
-                      <label className="text-sm font-medium">Max members</label>
-                      <Input
-                        type="number"
-                        min={0}
-                        placeholder="Max"
-                        value={householdFiltersDraft.maxMembers ?? ""}
-                        onChange={(e) => {
-                          const v = e.target.value === "" ? undefined : parseInt(e.target.value, 10);
-                          setHouseholdFiltersDraft((prev) => ({ ...prev, maxMembers: v != null && !isNaN(v) ? v : undefined }));
-                        }}
-                        className="w-full"
-                      />
-                    </div>
-                  </div>
-                  <div className="flex gap-2 mt-4 pt-4 border-t">
-                    <Button type="button" variant="default" onClick={applyHouseholdAdvancedFilters} className="cursor-pointer">
-                      Apply
-                    </Button>
-                    <Button type="button" variant="outline" onClick={clearHouseholdAdvancedFilters} className="cursor-pointer">
-                      Clear
-                    </Button>
-                  </div>
-                </div>
-              </CollapsibleContent>
-            </Collapsible>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-2">
-            {canEditMembers && (
-              <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
-                <DialogTrigger asChild>
-                  <Button className="cursor-pointer">
-                    <PlusIcon className="mr-2 h-4 w-4" />
-                    Create Household
-                  </Button>
-                </DialogTrigger>
-            <DialogContent className="max-w-[95vw] md:max-w-2xl max-h-[90vh] overflow-y-auto">
-              <DialogHeader>
-                <DialogTitle>Create New Household</DialogTitle>
-                <DialogDescription>
-                  Create a new household. You can add members to it later.
-                </DialogDescription>
-              </DialogHeader>
-              <Form {...createForm}>
-                <form onSubmit={createForm.handleSubmit(onCreateSubmit)} className="space-y-4">
-                  <FormField
-                    control={createForm.control}
-                    name="name"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Household Name</FormLabel>
-                        <FormControl>
-                          <Input {...field} placeholder="e.g., Smith Family" />
-                        </FormControl>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <FormField
-                    control={createForm.control}
-                    name="type"
-                    render={({ field }) => (
-                      <FormItem>
-                        <FormLabel>Household Type</FormLabel>
-                        <Select
-                          onValueChange={field.onChange}
-                          defaultValue={field.value}
-                        >
-                          <FormControl>
-                            <SelectTrigger>
-                              <SelectValue placeholder="Select type" />
-                            </SelectTrigger>
-                          </FormControl>
-                          <SelectContent>
-                            <SelectItem value="single">Single</SelectItem>
-                            <SelectItem value="family">Family</SelectItem>
-                            <SelectItem value="married_couple">Married Couple</SelectItem>
-                            <SelectItem value="other">Other</SelectItem>
-                          </SelectContent>
-                        </Select>
-                        <FormMessage />
-                      </FormItem>
-                    )}
-                  />
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    <FormField
-                      control={createForm.control}
-                      name="address1"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Address</FormLabel>
-                          <FormControl>
-                            <Input {...field} placeholder="Street address" />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={createForm.control}
-                      name="address2"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>Address 2</FormLabel>
-                          <FormControl>
-                            <Input {...field} placeholder="Apartment, suite, etc." />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    <FormField
-                      control={createForm.control}
-                      name="city"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>City</FormLabel>
-                          <FormControl>
-                            <Input {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={createForm.control}
-                      name="state"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>State</FormLabel>
-                          <Select onValueChange={field.onChange} value={field.value}>
-                            <FormControl>
-                              <SelectTrigger>
-                                <SelectValue placeholder="Select state" />
-                              </SelectTrigger>
-                            </FormControl>
-                            <SelectContent>
-                              <SelectItem value="AL">AL - Alabama</SelectItem>
-                              <SelectItem value="AK">AK - Alaska</SelectItem>
-                              <SelectItem value="AZ">AZ - Arizona</SelectItem>
-                              <SelectItem value="AR">AR - Arkansas</SelectItem>
-                              <SelectItem value="CA">CA - California</SelectItem>
-                              <SelectItem value="CO">CO - Colorado</SelectItem>
-                              <SelectItem value="CT">CT - Connecticut</SelectItem>
-                              <SelectItem value="DE">DE - Delaware</SelectItem>
-                              <SelectItem value="FL">FL - Florida</SelectItem>
-                              <SelectItem value="GA">GA - Georgia</SelectItem>
-                              <SelectItem value="HI">HI - Hawaii</SelectItem>
-                              <SelectItem value="ID">ID - Idaho</SelectItem>
-                              <SelectItem value="IL">IL - Illinois</SelectItem>
-                              <SelectItem value="IN">IN - Indiana</SelectItem>
-                              <SelectItem value="IA">IA - Iowa</SelectItem>
-                              <SelectItem value="KS">KS - Kansas</SelectItem>
-                              <SelectItem value="KY">KY - Kentucky</SelectItem>
-                              <SelectItem value="LA">LA - Louisiana</SelectItem>
-                              <SelectItem value="ME">ME - Maine</SelectItem>
-                              <SelectItem value="MD">MD - Maryland</SelectItem>
-                              <SelectItem value="MA">MA - Massachusetts</SelectItem>
-                              <SelectItem value="MI">MI - Michigan</SelectItem>
-                              <SelectItem value="MN">MN - Minnesota</SelectItem>
-                              <SelectItem value="MS">MS - Mississippi</SelectItem>
-                              <SelectItem value="MO">MO - Missouri</SelectItem>
-                              <SelectItem value="MT">MT - Montana</SelectItem>
-                              <SelectItem value="NE">NE - Nebraska</SelectItem>
-                              <SelectItem value="NV">NV - Nevada</SelectItem>
-                              <SelectItem value="NH">NH - New Hampshire</SelectItem>
-                              <SelectItem value="NJ">NJ - New Jersey</SelectItem>
-                              <SelectItem value="NM">NM - New Mexico</SelectItem>
-                              <SelectItem value="NY">NY - New York</SelectItem>
-                              <SelectItem value="NC">NC - North Carolina</SelectItem>
-                              <SelectItem value="ND">ND - North Dakota</SelectItem>
-                              <SelectItem value="OH">OH - Ohio</SelectItem>
-                              <SelectItem value="OK">OK - Oklahoma</SelectItem>
-                              <SelectItem value="OR">OR - Oregon</SelectItem>
-                              <SelectItem value="PA">PA - Pennsylvania</SelectItem>
-                              <SelectItem value="RI">RI - Rhode Island</SelectItem>
-                              <SelectItem value="SC">SC - South Carolina</SelectItem>
-                              <SelectItem value="SD">SD - South Dakota</SelectItem>
-                              <SelectItem value="TN">TN - Tennessee</SelectItem>
-                              <SelectItem value="TX">TX - Texas</SelectItem>
-                              <SelectItem value="UT">UT - Utah</SelectItem>
-                              <SelectItem value="VT">VT - Vermont</SelectItem>
-                              <SelectItem value="VA">VA - Virginia</SelectItem>
-                              <SelectItem value="WA">WA - Washington</SelectItem>
-                              <SelectItem value="WV">WV - West Virginia</SelectItem>
-                              <SelectItem value="WI">WI - Wisconsin</SelectItem>
-                              <SelectItem value="WY">WY - Wyoming</SelectItem>
-                              <SelectItem value="DC">DC - District of Columbia</SelectItem>
-                            </SelectContent>
-                          </Select>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                    <FormField
-                      control={createForm.control}
-                      name="zip"
-                      render={({ field }) => (
-                        <FormItem>
-                          <FormLabel>ZIP Code</FormLabel>
-                          <FormControl>
-                            <Input {...field} />
-                          </FormControl>
-                          <FormMessage />
-                        </FormItem>
-                      )}
-                    />
-                  </div>
-                  <DialogFooter>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      onClick={() => setCreateDialogOpen(false)}
-                      className="cursor-pointer"
-                    >
-                      Cancel
-                    </Button>
-                    <Button type="submit" className="cursor-pointer" disabled={createHouseholdLoading}>
-                      {createHouseholdLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                      Create Household
-                    </Button>
-                  </DialogFooter>
-                </form>
-              </Form>
-            </DialogContent>
-          </Dialog>
-            )}
             {canEditMembers && (
               <Dialog open={importDialogOpen} onOpenChange={setImportDialogOpen}>
               <DialogTrigger asChild>
                 <Button variant="outline" className="cursor-pointer">
                   <File className="mr-2 h-4 w-4" />
-                  File Import
+                  Import CSV
                 </Button>
               </DialogTrigger>
             <DialogContent className="max-w-[95vw] md:max-w-2xl">
               <DialogHeader>
-                <DialogTitle>File Import Members</DialogTitle>
+                <DialogTitle>Import Members from CSV</DialogTitle>
                 <DialogDescription>
                   Upload a CSV file to import multiple members at once. Each member must be assigned to a household.
                 </DialogDescription>
@@ -1416,8 +1033,385 @@ export default function MembershipPage() {
             </DialogContent>
           </Dialog>
             )}
-          </div>
+            {canEditMembers && (
+              <Dialog open={createDialogOpen} onOpenChange={setCreateDialogOpen}>
+                <DialogTrigger asChild>
+                  <Button className="cursor-pointer">
+                    <PlusIcon className="mr-2 h-4 w-4" />
+                    Create Household
+                  </Button>
+                </DialogTrigger>
+            <DialogContent className="max-w-[95vw] md:max-w-2xl max-h-[90vh] overflow-y-auto">
+              <DialogHeader>
+                <DialogTitle>Create New Household</DialogTitle>
+                <DialogDescription>
+                  Create a new household. You can add members to it later.
+                </DialogDescription>
+              </DialogHeader>
+              <Form {...createForm}>
+                <form onSubmit={createForm.handleSubmit(onCreateSubmit)} className="space-y-4">
+                  <FormField
+                    control={createForm.control}
+                    name="name"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Household Name</FormLabel>
+                        <FormControl>
+                          <Input {...field} placeholder="e.g., Smith Family" />
+                        </FormControl>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <FormField
+                    control={createForm.control}
+                    name="type"
+                    render={({ field }) => (
+                      <FormItem>
+                        <FormLabel>Household Type</FormLabel>
+                        <Select
+                          onValueChange={field.onChange}
+                          defaultValue={field.value}
+                        >
+                          <FormControl>
+                            <SelectTrigger>
+                              <SelectValue placeholder="Select type" />
+                            </SelectTrigger>
+                          </FormControl>
+                          <SelectContent>
+                            <SelectItem value="single">Single</SelectItem>
+                            <SelectItem value="family">Family</SelectItem>
+                            <SelectItem value="married_couple">Married Couple</SelectItem>
+                            <SelectItem value="other">Other</SelectItem>
+                          </SelectContent>
+                        </Select>
+                        <FormMessage />
+                      </FormItem>
+                    )}
+                  />
+                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                    <FormField
+                      control={createForm.control}
+                      name="address1"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Address</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="Street address" />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={createForm.control}
+                      name="address2"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Address 2</FormLabel>
+                          <FormControl>
+                            <Input {...field} placeholder="Apartment, suite, etc." />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+                    <FormField
+                      control={createForm.control}
+                      name="city"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>City</FormLabel>
+                          <FormControl>
+                            <Input {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={createForm.control}
+                      name="state"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>State</FormLabel>
+                          <Select onValueChange={field.onChange} value={field.value}>
+                            <FormControl>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Select state" />
+                              </SelectTrigger>
+                            </FormControl>
+                            <SelectContent>
+                              <SelectItem value="AL">AL - Alabama</SelectItem>
+                              <SelectItem value="AK">AK - Alaska</SelectItem>
+                              <SelectItem value="AZ">AZ - Arizona</SelectItem>
+                              <SelectItem value="AR">AR - Arkansas</SelectItem>
+                              <SelectItem value="CA">CA - California</SelectItem>
+                              <SelectItem value="CO">CO - Colorado</SelectItem>
+                              <SelectItem value="CT">CT - Connecticut</SelectItem>
+                              <SelectItem value="DE">DE - Delaware</SelectItem>
+                              <SelectItem value="FL">FL - Florida</SelectItem>
+                              <SelectItem value="GA">GA - Georgia</SelectItem>
+                              <SelectItem value="HI">HI - Hawaii</SelectItem>
+                              <SelectItem value="ID">ID - Idaho</SelectItem>
+                              <SelectItem value="IL">IL - Illinois</SelectItem>
+                              <SelectItem value="IN">IN - Indiana</SelectItem>
+                              <SelectItem value="IA">IA - Iowa</SelectItem>
+                              <SelectItem value="KS">KS - Kansas</SelectItem>
+                              <SelectItem value="KY">KY - Kentucky</SelectItem>
+                              <SelectItem value="LA">LA - Louisiana</SelectItem>
+                              <SelectItem value="ME">ME - Maine</SelectItem>
+                              <SelectItem value="MD">MD - Maryland</SelectItem>
+                              <SelectItem value="MA">MA - Massachusetts</SelectItem>
+                              <SelectItem value="MI">MI - Michigan</SelectItem>
+                              <SelectItem value="MN">MN - Minnesota</SelectItem>
+                              <SelectItem value="MS">MS - Mississippi</SelectItem>
+                              <SelectItem value="MO">MO - Missouri</SelectItem>
+                              <SelectItem value="MT">MT - Montana</SelectItem>
+                              <SelectItem value="NE">NE - Nebraska</SelectItem>
+                              <SelectItem value="NV">NV - Nevada</SelectItem>
+                              <SelectItem value="NH">NH - New Hampshire</SelectItem>
+                              <SelectItem value="NJ">NJ - New Jersey</SelectItem>
+                              <SelectItem value="NM">NM - New Mexico</SelectItem>
+                              <SelectItem value="NY">NY - New York</SelectItem>
+                              <SelectItem value="NC">NC - North Carolina</SelectItem>
+                              <SelectItem value="ND">ND - North Dakota</SelectItem>
+                              <SelectItem value="OH">OH - Ohio</SelectItem>
+                              <SelectItem value="OK">OK - Oklahoma</SelectItem>
+                              <SelectItem value="OR">OR - Oregon</SelectItem>
+                              <SelectItem value="PA">PA - Pennsylvania</SelectItem>
+                              <SelectItem value="RI">RI - Rhode Island</SelectItem>
+                              <SelectItem value="SC">SC - South Carolina</SelectItem>
+                              <SelectItem value="SD">SD - South Dakota</SelectItem>
+                              <SelectItem value="TN">TN - Tennessee</SelectItem>
+                              <SelectItem value="TX">TX - Texas</SelectItem>
+                              <SelectItem value="UT">UT - Utah</SelectItem>
+                              <SelectItem value="VT">VT - Vermont</SelectItem>
+                              <SelectItem value="VA">VA - Virginia</SelectItem>
+                              <SelectItem value="WA">WA - Washington</SelectItem>
+                              <SelectItem value="WV">WV - West Virginia</SelectItem>
+                              <SelectItem value="WI">WI - Wisconsin</SelectItem>
+                              <SelectItem value="WY">WY - Wyoming</SelectItem>
+                              <SelectItem value="DC">DC - District of Columbia</SelectItem>
+                            </SelectContent>
+                          </Select>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
+                      control={createForm.control}
+                      name="zip"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>ZIP Code</FormLabel>
+                          <FormControl>
+                            <Input {...field} />
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                  </div>
+                  <DialogFooter>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      onClick={() => setCreateDialogOpen(false)}
+                      className="cursor-pointer"
+                    >
+                      Cancel
+                    </Button>
+                    <Button type="submit" className="cursor-pointer" disabled={createHouseholdLoading}>
+                      {createHouseholdLoading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                      Create Household
+                    </Button>
+                  </DialogFooter>
+                </form>
+              </Form>
+            </DialogContent>
+          </Dialog>
+            )}
+          </>
+        }
+      />
 
+      <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
+        <SlidingTabsList
+          value={activeTab}
+          items={[
+            { value: "households", label: "Households", icon: UsersIcon },
+            { value: "individuals", label: "Individual Members", icon: UserIcon },
+          ]}
+        />
+
+        <TabsContent value="households" className="space-y-4 mt-4">
+          <div className="space-y-4">
+            <div className="flex flex-col sm:flex-row gap-2">
+              <div className="relative flex-1">
+                <SearchIcon className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                <Input
+                  placeholder="Search by name, address, city, state, zip"
+                  value={householdSearchInput}
+                  onChange={(e) => setHouseholdSearchInput(e.target.value)}
+                  onKeyDown={(e) => e.key === "Enter" && (e.preventDefault(), applyHouseholdSearch())}
+                  className="pl-9"
+                />
+              </div>
+              <div className="flex gap-2 shrink-0">
+                <Button variant="default" onClick={applyHouseholdSearch} className="cursor-pointer">
+                  Search
+                </Button>
+                <Button variant="outline" onClick={clearHouseholdFilters} className="cursor-pointer">
+                  Clear
+                </Button>
+              </div>
+            </div>
+            <Collapsible open={householdFiltersOpen} onOpenChange={setHouseholdFiltersOpen}>
+              <CollapsibleTrigger asChild>
+                <Button variant="ghost" size="sm" className="cursor-pointer -ml-2">
+                  {householdFiltersOpen ? <ChevronUpIcon className="h-4 w-4 mr-1" /> : <ChevronDownIcon className="h-4 w-4 mr-1" />}
+                  Advanced filters
+                </Button>
+              </CollapsibleTrigger>
+              <CollapsibleContent>
+                <div className="rounded-lg border bg-muted/30 p-4 mt-2">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-5 gap-4">
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">Type</label>
+                      <Select
+                        value={householdFiltersDraft.type ?? "all"}
+                        onValueChange={(v) => setHouseholdFiltersDraft((prev) => ({ ...prev, type: v === "all" ? undefined : v }))}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="All" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All</SelectItem>
+                          <SelectItem value="single">Single</SelectItem>
+                          <SelectItem value="family">Family</SelectItem>
+                          <SelectItem value="married_couple">Married Couple</SelectItem>
+                          <SelectItem value="other">Other</SelectItem>
+                        </SelectContent>
+                      </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">City</label>
+                      <Input
+                        placeholder="City"
+                        value={householdFiltersDraft.city ?? ""}
+                        onChange={(e) => setHouseholdFiltersDraft((prev) => ({ ...prev, city: e.target.value || undefined }))}
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">State</label>
+                      <Select
+                        value={householdFiltersDraft.state ?? "all"}
+                        onValueChange={(v) => setHouseholdFiltersDraft((prev) => ({ ...prev, state: v === "all" ? undefined : v }))}
+                      >
+                        <SelectTrigger className="w-full">
+                          <SelectValue placeholder="All" />
+                        </SelectTrigger>
+                        <SelectContent>
+                          <SelectItem value="all">All</SelectItem>
+                          <SelectItem value="AL">AL</SelectItem>
+                        <SelectItem value="AK">AK</SelectItem>
+                        <SelectItem value="AZ">AZ</SelectItem>
+                        <SelectItem value="AR">AR</SelectItem>
+                        <SelectItem value="CA">CA</SelectItem>
+                        <SelectItem value="CO">CO</SelectItem>
+                        <SelectItem value="CT">CT</SelectItem>
+                        <SelectItem value="DE">DE</SelectItem>
+                        <SelectItem value="FL">FL</SelectItem>
+                        <SelectItem value="GA">GA</SelectItem>
+                        <SelectItem value="HI">HI</SelectItem>
+                        <SelectItem value="ID">ID</SelectItem>
+                        <SelectItem value="IL">IL</SelectItem>
+                        <SelectItem value="IN">IN</SelectItem>
+                        <SelectItem value="IA">IA</SelectItem>
+                        <SelectItem value="KS">KS</SelectItem>
+                        <SelectItem value="KY">KY</SelectItem>
+                        <SelectItem value="LA">LA</SelectItem>
+                        <SelectItem value="ME">ME</SelectItem>
+                        <SelectItem value="MD">MD</SelectItem>
+                        <SelectItem value="MA">MA</SelectItem>
+                        <SelectItem value="MI">MI</SelectItem>
+                        <SelectItem value="MN">MN</SelectItem>
+                        <SelectItem value="MS">MS</SelectItem>
+                        <SelectItem value="MO">MO</SelectItem>
+                        <SelectItem value="MT">MT</SelectItem>
+                        <SelectItem value="NE">NE</SelectItem>
+                        <SelectItem value="NV">NV</SelectItem>
+                        <SelectItem value="NH">NH</SelectItem>
+                        <SelectItem value="NJ">NJ</SelectItem>
+                        <SelectItem value="NM">NM</SelectItem>
+                        <SelectItem value="NY">NY</SelectItem>
+                        <SelectItem value="NC">NC</SelectItem>
+                        <SelectItem value="ND">ND</SelectItem>
+                        <SelectItem value="OH">OH</SelectItem>
+                        <SelectItem value="OK">OK</SelectItem>
+                        <SelectItem value="OR">OR</SelectItem>
+                        <SelectItem value="PA">PA</SelectItem>
+                        <SelectItem value="RI">RI</SelectItem>
+                        <SelectItem value="SC">SC</SelectItem>
+                        <SelectItem value="SD">SD</SelectItem>
+                        <SelectItem value="TN">TN</SelectItem>
+                        <SelectItem value="TX">TX</SelectItem>
+                        <SelectItem value="UT">UT</SelectItem>
+                        <SelectItem value="VT">VT</SelectItem>
+                        <SelectItem value="VA">VA</SelectItem>
+                        <SelectItem value="WA">WA</SelectItem>
+                        <SelectItem value="WV">WV</SelectItem>
+                        <SelectItem value="WI">WI</SelectItem>
+                        <SelectItem value="WY">WY</SelectItem>
+                        <SelectItem value="DC">DC</SelectItem>
+                      </SelectContent>
+                    </Select>
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">Min members</label>
+                      <Input
+                        type="number"
+                        min={0}
+                        placeholder="Min"
+                        value={householdFiltersDraft.minMembers ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value === "" ? undefined : parseInt(e.target.value, 10);
+                          setHouseholdFiltersDraft((prev) => ({ ...prev, minMembers: v != null && !isNaN(v) ? v : undefined }));
+                        }}
+                        className="w-full"
+                      />
+                    </div>
+                    <div className="space-y-1.5">
+                      <label className="text-sm font-medium">Max members</label>
+                      <Input
+                        type="number"
+                        min={0}
+                        placeholder="Max"
+                        value={householdFiltersDraft.maxMembers ?? ""}
+                        onChange={(e) => {
+                          const v = e.target.value === "" ? undefined : parseInt(e.target.value, 10);
+                          setHouseholdFiltersDraft((prev) => ({ ...prev, maxMembers: v != null && !isNaN(v) ? v : undefined }));
+                        }}
+                        className="w-full"
+                      />
+                    </div>
+                  </div>
+                  <div className="flex gap-2 mt-4 pt-4 border-t">
+                    <Button type="button" variant="default" onClick={applyHouseholdAdvancedFilters} className="cursor-pointer">
+                      Apply
+                    </Button>
+                    <Button type="button" variant="outline" onClick={clearHouseholdAdvancedFilters} className="cursor-pointer">
+                      Clear
+                    </Button>
+                  </div>
+                </div>
+              </CollapsibleContent>
+            </Collapsible>
+          </div>
           <Card>
         <CardHeader>
           <CardTitle className="text-xl md:text-2xl">Households</CardTitle>

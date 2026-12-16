@@ -287,7 +287,7 @@ export default function ManageAdminAccessPage() {
   return (
     <div className="space-y-6">
       <div>
-        <h1 className="text-3xl font-bold">Manage User Access</h1>
+        <h1 className="text-2xl md:text-3xl font-bold">Manage User Access</h1>
         <p className="text-muted-foreground mt-2">
           Invite new users and manage existing user access and roles for your church.
         </p>

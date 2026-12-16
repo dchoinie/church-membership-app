@@ -16,6 +16,7 @@ interface UpcomingEvent {
   type: EventType;
   label: string;
   date: string;
+  years?: number;
   memberId?: string;
   householdId?: string;
   memberName?: string;
@@ -44,6 +45,12 @@ function getUpcomingAnniversaryDates(
   if (nextYear >= startDate && nextYear <= endDate) results.push(nextYear);
 
   return results;
+}
+
+/** Which anniversary `date` is; undefined unless the source date is in an earlier year. */
+function yearsSince(sourceDateStr: string, date: Date): number | undefined {
+  const years = date.getFullYear() - Number(sourceDateStr.slice(0, 4));
+  return years > 0 ? years : undefined;
 }
 
 export async function GET(request: Request) {
@@ -86,6 +93,7 @@ export async function GET(request: Request) {
           type: "baptism_anniversary",
           label: "Baptism Anniversary",
           date: d.toISOString().split("T")[0],
+          years: yearsSince(m.baptismDate, d),
           memberId: m.id,
           memberName: `${m.firstName} ${m.lastName}`,
           householdId: m.householdId ?? undefined,
@@ -126,6 +134,7 @@ export async function GET(request: Request) {
           type: "confirmation_anniversary",
           label: "Confirmation Anniversary",
           date: d.toISOString().split("T")[0],
+          years: yearsSince(m.confirmationDate, d),
           memberId: m.id,
           memberName: `${m.firstName} ${m.lastName}`,
           householdId: m.householdId ?? undefined,
@@ -166,6 +175,7 @@ export async function GET(request: Request) {
           type: "wedding_anniversary",
           label: "Wedding Anniversary",
           date: d.toISOString().split("T")[0],
+          years: yearsSince(m.weddingAnniversaryDate, d),
           memberId: m.id,
           memberName: `${m.firstName} ${m.lastName}`,
           householdId: m.householdId ?? undefined,
