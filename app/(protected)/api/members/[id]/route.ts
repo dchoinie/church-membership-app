@@ -189,36 +189,5 @@ export async function PUT(
   }
 }
 
-export async function DELETE(
-  request: Request,
-  { params }: { params: Promise<{ id: string }> },
-) {
-  try {
-    // Check CSRF token
-    const csrfError = await checkCsrfToken(request);
-    if (csrfError) return csrfError;
-
-    // Require members_edit permission
-    const { churchId } = await requirePermission("members_edit", request);
-    const { id } = await params;
-
-    // Check if member exists and belongs to church
-    const [existingMember] = await db
-      .select()
-      .from(members)
-      .where(and(eq(members.id, id), eq(members.churchId, churchId)))
-      .limit(1);
-
-    if (!existingMember) {
-      return NextResponse.json({ error: "Member not found" }, { status: 404 });
-    }
-
-    // Delete member (cascade handled by DB)
-    await db.delete(members).where(eq(members.id, id));
-
-    return NextResponse.json({ success: true });
-  } catch (error) {
-    return createErrorResponse(error);
-  }
-}
-
+// There is no DELETE on purpose: deleting a member would also delete their giving and attendance
+// history. Members who leave are kept and marked as removed (see RemoveMemberDialog).

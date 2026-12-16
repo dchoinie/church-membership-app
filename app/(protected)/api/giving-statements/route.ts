@@ -75,6 +75,8 @@ export async function GET(request: Request) {
         sentAt: givingStatements.sentAt,
         sentBy: givingStatements.sentBy,
         emailStatus: givingStatements.emailStatus,
+        emailError: givingStatements.emailError,
+        sentTo: givingStatements.sentTo,
         previewOnly: givingStatements.previewOnly,
         createdAt: givingStatements.createdAt,
       })

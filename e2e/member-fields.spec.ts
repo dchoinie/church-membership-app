@@ -1,4 +1,5 @@
 import { test, expect, type Page, type APIRequestContext } from '@playwright/test';
+import postgres from 'postgres';
 
 /**
  * Member fields: every field on the Add Member dialog and the member edit page must save,
@@ -276,15 +277,15 @@ ${error}`);
       );
       await expectSaved(page.request, memberId, 'Edit, every field cleared', cleared.expected);
     } finally {
-      // Delete everyone in the test household (a failed run may have added a member before
-      // its id was known), then the household, which can only be deleted once it's empty
-      const cleanupHeaders = await csrfHeaders(page.request);
-      const current = await page.request.get(`${baseUrl}/api/families/${householdId}`);
-      const leftover: Array<{ id: string }> = current.ok() ? (await current.json()).members ?? [] : [];
-      const memberIds = new Set([...leftover.map((m) => m.id), ...(memberId ? [memberId] : [])]);
-      for (const id of memberIds) {
-        await page.request.delete(`${baseUrl}/api/members/${id}`, { headers: cleanupHeaders });
+      // Delete everyone in the test household, then the household, which can only be deleted once
+      // it's empty. The app never deletes members, so this goes straight to the database in .env.
+      const sql = postgres(process.env.POSTGRES_URL!, { ssl: 'require', prepare: false, max: 1 });
+      try {
+        await sql`delete from members where household_id = ${householdId}`;
+      } finally {
+        await sql.end();
       }
+      const cleanupHeaders = await csrfHeaders(page.request);
       const removed = await page.request.delete(`${baseUrl}/api/families/${householdId}`, { headers: cleanupHeaders });
       if (!removed.ok()) {
         console.warn(`Could not delete the test household ${householdId}: ${await removed.text()}`);

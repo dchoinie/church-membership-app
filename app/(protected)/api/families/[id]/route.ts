@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { eq, and } from "drizzle-orm";
 
 import { db } from "@/db";
-import { household, members } from "@/db/schema";
+import { givingStatements, household, members } from "@/db/schema";
 import { getAuthContext, requirePermission } from "@/lib/api-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
@@ -45,6 +45,7 @@ export async function GET(
         dateOfBirth: members.dateOfBirth,
         sex: members.sex,
         sequence: members.sequence,
+        dateRemoved: members.dateRemoved,
       })
       .from(members)
       .where(and(eq(members.householdId, id), eq(members.churchId, churchId)));
@@ -157,7 +158,21 @@ export async function DELETE(
 
     if (householdMembers.length > 0) {
       return NextResponse.json(
-        { error: "Cannot delete household with members. Remove all members first." },
+        { error: "Cannot delete household with members. Move them to another household first." },
+        { status: 400 },
+      );
+    }
+
+    // Deleting a household would also delete its giving statements
+    const [statement] = await db
+      .select({ id: givingStatements.id })
+      .from(givingStatements)
+      .where(eq(givingStatements.householdId, id))
+      .limit(1);
+
+    if (statement) {
+      return NextResponse.json(
+        { error: "This household has giving statements on file, so it can't be deleted." },
         { status: 400 },
       );
     }

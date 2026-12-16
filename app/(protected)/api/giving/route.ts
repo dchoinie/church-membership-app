@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq, desc, count, and } from "drizzle-orm";
+import { eq, desc, count, and, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { giving, members, givingItems, givingCategories, services } from "@/db/schema";
@@ -301,7 +301,9 @@ export async function POST(request: Request) {
             dateOfBirth: members.dateOfBirth,
           })
           .from(members)
-          .where(and(eq(members.envelopeNumber, envelopeNum), eq(members.churchId, churchId)));
+          .where(and(eq(members.envelopeNumber, envelopeNum), eq(members.churchId, churchId)))
+          // Current members first, so a reused envelope number goes to its current holder
+          .orderBy(sql`${members.dateRemoved} is not null`);
 
         if (membersWithEnvelope.length === 0) {
           return NextResponse.json(

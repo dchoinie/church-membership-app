@@ -239,6 +239,13 @@
       "when": 1797444986093,
       "tag": "0033_church_email_and_grace_period",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1797455175255,
+      "tag": "0034_statement_bounces",
+      "breakpoints": true
     }
   ]
 }

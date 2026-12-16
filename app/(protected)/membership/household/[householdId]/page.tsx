@@ -14,6 +14,7 @@ import {
   PencilIcon,
   PlusIcon,
   TrashIcon,
+  UserMinusIcon,
   EyeIcon,
   Loader2,
 } from "lucide-react";
@@ -70,6 +71,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
+import { RemoveMemberDialog } from "@/components/remove-member-dialog";
 import { Checkbox } from "@/components/ui/checkbox";
 
 interface Member {
@@ -383,26 +385,9 @@ export default function HouseholdViewPage({
     setRemoveMemberDialogOpen(true);
   };
 
-  const handleDeleteMember = async () => {
-    if (!selectedMember) return;
-
-    try {
-      const response = await apiFetch(`/api/members/${selectedMember.id}`, {
-        method: "DELETE",
-      });
-
-      if (response.ok) {
-        setRemoveMemberDialogOpen(false);
-        setSelectedMember(null);
-        invalidateHouseholdAndFamilies();
-      } else {
-        const error = await response.json();
-        alert(error.error || "Failed to delete member");
-      }
-    } catch (error) {
-      console.error("Error deleting member:", error);
-      alert("Failed to delete member");
-    }
+  const handleMemberRemoved = () => {
+    setSelectedMember(null);
+    invalidateHouseholdAndFamilies();
   };
 
   const handleTransferMember = async () => {
@@ -471,7 +456,7 @@ export default function HouseholdViewPage({
 
   const handleDeleteHousehold = async () => {
     if (members.length > 0) {
-      alert("Cannot delete household with members. Please remove all members first.");
+      alert("Cannot delete household with members. Move them to another household first.");
       return;
     }
 
@@ -1146,17 +1131,18 @@ export default function HouseholdViewPage({
                               <EyeIcon className="h-4 w-4" />
                             </Link>
                           </Button>
-                          {canEditMembers && (
+                          {canEditMembers && !member.dateRemoved && (
                             <Button
                               variant="ghost"
                               size="icon"
+                              title="Remove from membership"
                               onClick={(e) => {
                                 e.stopPropagation();
                                 handleRemoveMemberClick(member);
                               }}
                               className="cursor-pointer text-destructive hover:text-destructive hover:bg-destructive/10"
                             >
-                              <TrashIcon className="h-4 w-4" />
+                              <UserMinusIcon className="h-4 w-4" />
                             </Button>
                           )}
                         </div>
@@ -1170,29 +1156,12 @@ export default function HouseholdViewPage({
         </CardContent>
       </Card>
 
-      {/* Delete Member Dialog */}
-      <AlertDialog open={removeMemberDialogOpen} onOpenChange={setRemoveMemberDialogOpen}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete Member</AlertDialogTitle>
-            <AlertDialogDescription>
-              Are you sure you want to delete{" "}
-              {selectedMember
-                ? `${selectedMember.firstName} ${selectedMember.lastName}`
-                : "this member"}? This action cannot be undone and will permanently remove the member from the database.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel className="cursor-pointer">Cancel</AlertDialogCancel>
-            <AlertDialogAction 
-              onClick={handleDeleteMember}
-              className="cursor-pointer bg-destructive text-destructive-foreground hover:bg-destructive/90"
-            >
-              Delete Member
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      <RemoveMemberDialog
+        member={selectedMember}
+        open={removeMemberDialogOpen}
+        onOpenChange={setRemoveMemberDialogOpen}
+        onRemoved={handleMemberRemoved}
+      />
 
       {/* Transfer Member Dialog */}
       <Dialog open={transferMemberDialogOpen} onOpenChange={setTransferMemberDialogOpen}>

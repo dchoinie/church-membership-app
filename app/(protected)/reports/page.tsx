@@ -121,6 +121,8 @@ interface Statement {
   generatedAt: string;
   sentAt?: string | null;
   emailStatus?: string | null;
+  emailError?: string | null;
+  sentTo?: string | null;
 }
 
 export default function ReportsPage() {
@@ -156,10 +158,9 @@ export default function ReportsPage() {
   
   // Giving statements state
   const [year, setYear] = useState(new Date().getFullYear() - 1);
-  const [selectedStatements, setSelectedStatements] = useState<Set<string>>(new Set());
   const [isGenerating, setIsGenerating] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [filter, setFilter] = useState<"all" | "sent" | "unsent">("all");
+  const [sendingStatementId, setSendingStatementId] = useState<string | null>(null);
+  const [filter, setFilter] = useState<"all" | "sent" | "unsent" | "undelivered">("all");
   const [showMissingTaxDialog, setShowMissingTaxDialog] = useState(false);
   const [missingTaxFields, setMissingTaxFields] = useState<string[]>([]);
   const [pendingGeneration, setPendingGeneration] = useState<{ preview: boolean; householdId?: string } | null>(null);
@@ -312,37 +313,26 @@ export default function ReportsPage() {
     router.push("/settings");
   };
 
-  const sendStatements = async () => {
-    if (selectedStatements.size === 0) {
-      toast.error("Please select statements to send");
-      return;
-    }
-
-    setIsSending(true);
+  const sendStatement = async (statement: Statement) => {
+    setSendingStatementId(statement.id);
     try {
       const response = await apiFetch("/api/giving-statements/send", {
         method: "POST",
-        body: JSON.stringify({ statementIds: Array.from(selectedStatements) }),
+        body: JSON.stringify({ statementId: statement.id }),
       });
 
+      const data = await response.json();
       if (!response.ok) {
-        const error = await response.json();
-        throw new Error(error.details || error.error || "Failed to send statements");
+        throw new Error(data.error || "Failed to send statement");
       }
 
-      const data = await response.json();
-      toast.success(`Sent ${data.sent} statement(s)`);
-      if (data.errors && data.errors.length > 0) {
-        toast.warning(`${data.errors.length} statement(s) failed to send`);
-      }
-      
-      setSelectedStatements(new Set());
-      mutateStatements();
+      toast.success(`Statement for ${statement.householdName} sent to ${data.email}`);
     } catch (error) {
-      console.error("Error sending statements:", error);
-      toast.error(error instanceof Error ? error.message : "Failed to send statements");
+      console.error("Error sending statement:", error);
+      toast.error(error instanceof Error ? error.message : "Failed to send statement");
     } finally {
-      setIsSending(false);
+      setSendingStatementId(null);
+      mutateStatements();
     }
   };
 
@@ -399,27 +389,11 @@ export default function ReportsPage() {
     }
   };
 
-  const toggleStatementSelection = (statementId: string) => {
-    const newSelection = new Set(selectedStatements);
-    if (newSelection.has(statementId)) {
-      newSelection.delete(statementId);
-    } else {
-      newSelection.add(statementId);
-    }
-    setSelectedStatements(newSelection);
-  };
-
-  const toggleAllStatements = () => {
-    if (selectedStatements.size === filteredStatements.length) {
-      setSelectedStatements(new Set());
-    } else {
-      setSelectedStatements(new Set(filteredStatements.map((s) => s.id)));
-    }
-  };
-
   const filteredStatements = statements.filter((s) => {
-    if (filter === "sent") return s.sentAt;
+    const undelivered = s.emailStatus === "bounced" || s.emailStatus === "failed";
+    if (filter === "sent") return s.sentAt && !undelivered;
     if (filter === "unsent") return !s.sentAt;
+    if (filter === "undelivered") return undelivered;
     return true;
   });
 
@@ -1564,21 +1538,9 @@ export default function ReportsPage() {
                         <SelectItem value="all">All Statements</SelectItem>
                         <SelectItem value="sent">Sent</SelectItem>
                         <SelectItem value="unsent">Not Sent</SelectItem>
+                        <SelectItem value="undelivered">Not Delivered</SelectItem>
                       </SelectContent>
                     </Select>
-                    {selectedStatements.size > 0 && (
-                      <Button
-                        onClick={sendStatements}
-                        disabled={isSending}
-                      >
-                        {isSending ? (
-                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                        ) : (
-                          <Send className="mr-2 h-4 w-4" />
-                        )}
-                        Send ({selectedStatements.size})
-                      </Button>
-                    )}
                   </div>
                 </div>
               </CardHeader>
@@ -1599,12 +1561,6 @@ export default function ReportsPage() {
                   <Table>
                     <TableHeader>
                       <TableRow>
-                        <TableHead className="w-12">
-                          <Checkbox
-                            checked={selectedStatements.size === filteredStatements.length}
-                            onCheckedChange={toggleAllStatements}
-                          />
-                        </TableHead>
                         <TableHead>Household</TableHead>
                         <TableHead>Statement #</TableHead>
                         <TableHead className="text-right">Total Amount</TableHead>
@@ -1616,12 +1572,6 @@ export default function ReportsPage() {
                     <TableBody>
                       {filteredStatements.map((statement) => (
                         <TableRow key={statement.id}>
-                          <TableCell>
-                            <Checkbox
-                              checked={selectedStatements.has(statement.id)}
-                              onCheckedChange={() => toggleStatementSelection(statement.id)}
-                            />
-                          </TableCell>
                           <TableCell className="font-medium">
                             {statement.householdName}
                           </TableCell>
@@ -1638,7 +1588,19 @@ export default function ReportsPage() {
                             {new Date(statement.generatedAt).toLocaleDateString()}
                           </TableCell>
                           <TableCell>
-                            {statement.sentAt ? (
+                            {statement.emailStatus === "bounced" || statement.emailStatus === "failed" ? (
+                              <div className="space-y-1">
+                                <Badge variant="destructive">
+                                  {statement.emailStatus === "bounced" ? "Bounced" : "Failed"}
+                                </Badge>
+                                <p className="max-w-[260px] whitespace-normal text-xs text-muted-foreground">
+                                  {statement.emailStatus === "bounced" && statement.sentTo
+                                    ? `${statement.sentTo}: `
+                                    : ""}
+                                  {statement.emailError}
+                                </p>
+                              </div>
+                            ) : statement.sentAt ? (
                               <Badge variant="default" className="bg-green-500">
                                 <CheckCircle2 className="h-3 w-3 mr-1" />
                                 Sent
@@ -1649,6 +1611,19 @@ export default function ReportsPage() {
                           </TableCell>
                           <TableCell className="text-right">
                             <div className="flex items-center justify-end gap-2">
+                              <Button
+                                variant="outline"
+                                size="sm"
+                                onClick={() => sendStatement(statement)}
+                                disabled={sendingStatementId !== null}
+                              >
+                                {sendingStatementId === statement.id ? (
+                                  <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                                ) : (
+                                  <Send className="mr-2 h-4 w-4" />
+                                )}
+                                {statement.sentAt ? "Send Again" : "Send"}
+                              </Button>
                               <Button
                                 variant="ghost"
                                 size="sm"

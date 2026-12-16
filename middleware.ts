@@ -3,7 +3,12 @@ import { type NextRequest, NextResponse } from "next/server";
 import { getSessionCookie } from "better-auth/cookies";
 import { extractSubdomain, getChurchBySubdomain } from "@/lib/tenant-context";
 import { isSetupComplete } from "@/lib/setup-helpers";
-import { rateLimit, RATE_LIMITS, type RateLimitConfig } from "@/lib/rate-limit";
+import {
+  checkEmailRateLimit,
+  checkIpRateLimit,
+  checkRateLimit,
+  RATE_LIMITS,
+} from "@/lib/rate-limit";
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
 const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
@@ -45,13 +50,61 @@ function matchesRoute(pathname: string, routes: string[]): boolean {
   );
 }
 
+/**
+ * Apply the rate limit for an API route. Counted per signed-in user where there is one, and
+ * otherwise per email or IP address (see lib/rate-limit.ts).
+ */
+function rateLimitApi(request: NextRequest, pathname: string): Promise<NextResponse | null> {
+  const isWrite = request.method !== "GET";
+
+  if (pathname.includes("/signup") && isWrite) {
+    return checkIpRateLimit(request, RATE_LIMITS.SIGNUP);
+  }
+
+  // Password and 2FA resets. Checked before the general /auth rule below, as better-auth's
+  // reset routes are under /api/auth too.
+  if (pathname.includes("/request-password-reset") || pathname.includes("/2fa-reset/request")) {
+    return checkEmailRateLimit(request, RATE_LIMITS.PASSWORD_RESET, RATE_LIMITS.PASSWORD_RESET_IP);
+  }
+  if (pathname.includes("/reset-password") || pathname.includes("/2fa-reset")) {
+    return checkIpRateLimit(request, RATE_LIMITS.PASSWORD_RESET_IP);
+  }
+
+  if (isWrite) {
+    // Signing in: there's no user yet, and a session cookie mustn't give extra attempts
+    if (pathname.includes("/auth/sign-in") || pathname.includes("/invite-signup")) {
+      return checkEmailRateLimit(request, RATE_LIMITS.AUTH, RATE_LIMITS.AUTH_IP);
+    }
+    if (pathname.includes("/two-factor/verify")) {
+      return checkIpRateLimit(request, RATE_LIMITS.TWO_FACTOR);
+    }
+    if (pathname.includes("/auth/sign-up")) {
+      return checkIpRateLimit(request, RATE_LIMITS.AUTH);
+    }
+    // Session checks happen often during normal use, so they get the general limit
+    if ((pathname.includes("/auth") && !pathname.includes("/session") && !pathname.includes("/get-session")) ||
+      pathname.includes("/invite")) {
+      return checkRateLimit(request, RATE_LIMITS.AUTH);
+    }
+    if (pathname.includes("/contact")) {
+      return checkRateLimit(request, RATE_LIMITS.CONTACT);
+    }
+  }
+
+  if (pathname.includes("/bulk")) {
+    return checkRateLimit(request, RATE_LIMITS.BULK);
+  }
+  return checkRateLimit(request, RATE_LIMITS.API);
+}
+
 export async function middleware(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const hostname = request.headers.get("host") || "";
 
-  // Bypass middleware entirely for Stripe webhook - it needs raw request body
+  // Bypass middleware entirely for webhooks - they need the raw request body and check their own
+  // signatures
   // Handle both with and without trailing slash
-  if (pathname === "/api/stripe/webhook" || pathname === "/api/stripe/webhook/") {
+  if (/^\/api\/(stripe|resend)\/webhook\/?$/.test(pathname)) {
     return NextResponse.next({
       request: {
         headers: request.headers,
@@ -61,49 +114,7 @@ export async function middleware(request: NextRequest) {
 
   // Apply rate limiting to API routes
   if (pathname.startsWith("/api/")) {
-    // Determine rate limit based on route type
-    let rateLimitConfig: RateLimitConfig = RATE_LIMITS.API;
-
-    // Read-only auth endpoints (GET requests for session checks) should use lenient API rate limit
-    // These are called frequently during normal app usage and shouldn't be strictly limited
-    const isReadOnlyAuthRequest = 
-      pathname.includes("/auth") && 
-      (request.method === "GET" || 
-       pathname.includes("/get-session") || 
-       pathname.includes("/session"));
-    
-    // Signup endpoints should use SIGNUP rate limit (separate from sign-in)
-    // This prevents signup attempts from consuming sign-in rate limit
-    if (pathname.includes("/signup") && request.method !== "GET") {
-      rateLimitConfig = RATE_LIMITS.SIGNUP;
-    }
-    // Password reset endpoints must be checked BEFORE the generic /auth check below -
-    // better-auth's built-in reset flow lives at /api/auth/request-password-reset and
-    // /api/auth/reset-password, both of which contain "/auth" and would otherwise be
-    // caught by the AUTH branch, silently draining the same bucket as sign-in attempts.
-    else if (
-      pathname.includes("/request-password-reset") ||
-      pathname.includes("/reset-password") ||
-      pathname.includes("/forgot-password") ||
-      pathname.includes("/2fa-reset")
-    ) {
-      rateLimitConfig = RATE_LIMITS.PASSWORD_RESET;
-    }
-    // Authentication actions (sign-in, etc.) should use strict AUTH rate limit
-    // Only apply strict limits to POST/PUT/DELETE requests to auth endpoints
-    else if (
-      (pathname.includes("/auth") && !isReadOnlyAuthRequest && request.method !== "GET") ||
-      (pathname.includes("/invite") && request.method !== "GET")
-    ) {
-      rateLimitConfig = RATE_LIMITS.AUTH;
-    } else if (pathname.includes("/bulk")) {
-      rateLimitConfig = RATE_LIMITS.BULK;
-    } else if (pathname.includes("/contact") && request.method !== "GET") {
-      rateLimitConfig = RATE_LIMITS.CONTACT;
-    }
-    // Read-only auth endpoints and other API routes use the default API rate limit (more lenient)
-
-    const rateLimitResponse = await rateLimit(request, rateLimitConfig);
+    const rateLimitResponse = await rateLimitApi(request, pathname);
     if (rateLimitResponse) {
       return rateLimitResponse;
     }

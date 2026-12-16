@@ -4,6 +4,7 @@ import { user } from "@/auth-schema";
 import { eq } from "drizzle-orm";
 import { create2FAResetToken } from "@/lib/two-factor-reset";
 import { send2FAResetEmail } from "@/lib/email";
+import { getChurchIdForAccountEmail } from "@/lib/tenant-db";
 
 function getBaseUrl(): string {
   const url = process.env.NEXT_PUBLIC_APP_URL || process.env.BETTER_AUTH_PROD_URL || process.env.BETTER_AUTH_URL || "http://localhost:3000";
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
       email: userRecord.email,
       resetUrl,
       userName: userRecord.name || undefined,
-      churchId: null,
+      churchId: await getChurchIdForAccountEmail(userRecord.id, request),
       adminTriggered: false,
     });
 

@@ -304,6 +304,9 @@ export async function POST(request: Request) {
                 generatedBy: userId,
                 pdfUrl,
                 emailStatus: null,
+                emailError: null,
+                sentTo: null,
+                resendEmailId: null,
                 sentAt: null,
                 sentBy: null,
               })

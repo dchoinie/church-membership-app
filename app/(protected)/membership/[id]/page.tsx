@@ -5,27 +5,17 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useForm } from "react-hook-form";
 import { format } from "date-fns";
 import { useSWRConfig } from "swr";
-import { PencilIcon, SaveIcon, XIcon, TrashIcon, Loader2 } from "lucide-react";
+import { PencilIcon, SaveIcon, XIcon, UserMinusIcon, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
 import { usePermissions } from "@/lib/hooks/use-permissions";
 import { useMember } from "@/lib/hooks/use-member";
 import { useHouseholdOptions } from "@/lib/hooks/use-households";
+import { RemoveMemberDialog } from "@/components/remove-member-dialog";
 import { MemberRecordPrint } from "@/components/member-record-print";
 import { apiFetch } from "@/lib/api-client";
 
 import { Button } from "@/components/ui/button";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-  AlertDialogTrigger,
-} from "@/components/ui/alert-dialog";
 import { Input } from "@/components/ui/input";
 import {
   Select,
@@ -167,6 +157,7 @@ export default function MemberDetailPage({
   const { canEditMembers } = usePermissions();
   const [memberId, setMemberId] = useState<string>("");
   const [isEditMode, setIsEditMode] = useState(false);
+  const [removeDialogOpen, setRemoveDialogOpen] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
   const { member, isLoading: loading, mutate: mutateMember } = useMember(memberId || null);
@@ -352,23 +343,11 @@ export default function MemberDetailPage({
     }
   };
 
-  const handleDelete = async () => {
-    try {
-      const response = await apiFetch(`/api/members/${memberId}`, {
-        method: "DELETE",
-      });
-
-      if (response.ok) {
-        globalMutate((k) => typeof k === "string" && (k.startsWith("/api/families") || k.startsWith("/api/members")));
-        router.push("/membership");
-      } else {
-        const error = await response.json();
-        alert(error.error || "Failed to delete member");
-      }
-    } catch (error) {
-      console.error("Error deleting member:", error);
-      alert("Failed to delete member");
-    }
+  const handleRemoved = () => {
+    setIsEditMode(false);
+    mutateMember();
+    globalMutate((k) => typeof k === "string" && (k.startsWith("/api/families") || k.startsWith("/api/members")));
+    router.push(`/membership/${memberId}`);
   };
 
   const formatDate = (dateString: string | null | undefined) => {
@@ -470,33 +449,27 @@ export default function MemberDetailPage({
                   )}
                   {isSaving ? "Saving..." : "Save"}
                 </Button>
-                <AlertDialog>
-                  <AlertDialogTrigger asChild>
-                    <Button variant="destructive" className="cursor-pointer">
-                      <TrashIcon className="mr-2 h-4 w-4" />
-                      Delete
-                    </Button>
-                  </AlertDialogTrigger>
-                  <AlertDialogContent>
-                    <AlertDialogHeader>
-                      <AlertDialogTitle>Are you sure?</AlertDialogTitle>
-                      <AlertDialogDescription>
-                        This action cannot be undone. This will permanently delete
-                        this member record.
-                      </AlertDialogDescription>
-                    </AlertDialogHeader>
-                    <AlertDialogFooter>
-                      <AlertDialogCancel>Cancel</AlertDialogCancel>
-                      <AlertDialogAction onClick={handleDelete}>
-                        Delete
-                      </AlertDialogAction>
-                    </AlertDialogFooter>
-                  </AlertDialogContent>
-                </AlertDialog>
+                {!member.dateRemoved && (
+                  <Button
+                    variant="destructive"
+                    onClick={() => setRemoveDialogOpen(true)}
+                    className="cursor-pointer"
+                  >
+                    <UserMinusIcon className="mr-2 h-4 w-4" />
+                    Remove
+                  </Button>
+                )}
               </>
             )}
           </div>
         </div>
+
+      <RemoveMemberDialog
+        member={member}
+        open={removeDialogOpen}
+        onOpenChange={setRemoveDialogOpen}
+        onRemoved={handleRemoved}
+      />
 
       <Form {...form}>
         <form onSubmit={form.handleSubmit(onSubmit)} className={`space-y-6 ${isEditMode ? 'mb-0' : ''}`}>

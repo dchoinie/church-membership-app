@@ -5,6 +5,7 @@ import { requireSuperAdmin } from "@/lib/auth-helpers";
 import { createErrorResponse } from "@/lib/error-handler";
 import { clearUser2FA } from "@/lib/two-factor-reset";
 import { send2FAResetEmail } from "@/lib/email";
+import { getChurchIdForAccountEmail } from "@/lib/tenant-db";
 import { eq } from "drizzle-orm";
 
 function getBaseUrl(): string {
@@ -47,7 +48,7 @@ export async function POST(request: Request) {
       email: userRecord.email,
       resetUrl,
       userName: userRecord.name || undefined,
-      churchId: null,
+      churchId: await getChurchIdForAccountEmail(userRecord.id),
       adminTriggered: true,
     });
 

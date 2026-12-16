@@ -2123,7 +2123,7 @@ export default function MembershipPage() {
               {selectedHousehold?.memberCount && selectedHousehold.memberCount > 0 ? (
                 <>
                   This household has {selectedHousehold.memberCount} member{selectedHousehold.memberCount !== 1 ? "s" : ""}. 
-                  You cannot delete a household that has members. Please remove all members first or transfer them to another household.
+                  You cannot delete a household that has members. Move them to another household first.
                 </>
               ) : (
                 "This action cannot be undone. This will permanently delete the household."

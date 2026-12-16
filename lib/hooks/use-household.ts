@@ -17,6 +17,7 @@ export interface HouseholdMember {
   dateOfBirth?: string | null;
   sex?: string | null;
   sequence?: string | null;
+  dateRemoved?: string | null;
 }
 
 export interface Household {

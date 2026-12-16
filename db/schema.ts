@@ -432,7 +432,10 @@ export const givingStatements = pgTable(
     generatedBy: text("generated_by").notNull(),
     sentAt: timestamp("sent_at"),
     sentBy: text("sent_by"),
-    emailStatus: text("email_status"), // 'pending', 'sent', 'failed', 'bounced'
+    emailStatus: text("email_status"), // 'sent', 'failed', 'bounced'
+    emailError: text("email_error"), // Why the email failed or bounced
+    sentTo: text("sent_to"), // The address it was emailed to
+    resendEmailId: text("resend_email_id"), // Resend's id for the email, to match bounces to it
     pdfUrl: text("pdf_url"),
     previewOnly: boolean("preview_only").default(false).notNull(),
     createdAt: timestamp("created_at").defaultNow().notNull(),
@@ -441,6 +444,7 @@ export const givingStatements = pgTable(
     index("giving_statements_church_id_idx").on(table.churchId),
     index("giving_statements_household_id_idx").on(table.householdId),
     index("giving_statements_year_idx").on(table.year),
+    index("giving_statements_resend_email_id_idx").on(table.resendEmailId),
     unique("giving_statements_household_year_unique").on(table.householdId, table.year),
   ],
 );

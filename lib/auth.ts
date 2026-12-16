@@ -190,13 +190,14 @@ export const auth = betterAuth({
     emailAndPassword: { 
         enabled: true,
         autoSignIn: false,
-        sendResetPassword: async ({ user, url }) => {
+        sendResetPassword: async ({ user, url }, request) => {
             try {
+                const { getChurchIdForAccountEmail } = await import("@/lib/tenant-db");
                 await sendPasswordResetEmail({
                     email: user.email,
                     resetUrl: url,
                     userName: user.name || undefined,
-                    churchId: (user as any).churchId || null,
+                    churchId: await getChurchIdForAccountEmail(user.id, request),
                 });
             } catch (error) {
                 console.error("Error sending password reset email:", error);

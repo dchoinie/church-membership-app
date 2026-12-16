@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { user } from "@/auth-schema";
 import { userChurches } from "@/db/schema";
 import { eq, and } from "drizzle-orm";
+import { getTenantFromRequest } from "@/lib/tenant-context";
 
 /**
  * Verify that a user belongs to a specific church
@@ -49,6 +50,24 @@ export async function getUserChurches(userId: string): Promise<Array<{
     churchId: m.churchId,
     role: String(m.role),
   }));
+}
+
+/**
+ * The church whose name goes on an account email (such as a password reset).
+ * The church site the request came from, if the user belongs to it; otherwise their only church.
+ * Null when it isn't clear which church is meant, so the email uses the app's name instead.
+ */
+export async function getChurchIdForAccountEmail(
+  userId: string,
+  request?: Request
+): Promise<string | null> {
+  const memberships = await getUserChurches(userId);
+  const requestChurchId = request ? await getTenantFromRequest(request) : null;
+
+  if (requestChurchId && memberships.some((m) => m.churchId === requestChurchId)) {
+    return requestChurchId;
+  }
+  return memberships.length === 1 ? memberships[0].churchId : null;
 }
 
 /**

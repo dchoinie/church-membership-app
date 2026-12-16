@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { eq, and } from "drizzle-orm";
+import { eq, and, sql } from "drizzle-orm";
 
 import { db } from "@/db";
 import { giving, members, givingItems, givingCategories, services } from "@/db/schema";
@@ -46,7 +46,9 @@ export async function POST(request: Request) {
         dateOfBirth: members.dateOfBirth,
       })
       .from(members)
-      .where(eq(members.churchId, churchId));
+      .where(eq(members.churchId, churchId))
+      // Current members first, so a reused envelope number goes to its current holder
+      .orderBy(sql`${members.dateRemoved} is not null`);
     
     const membersByEnvelope = new Map<number, MemberForLookup[]>();
     const membersById = new Map<string, MemberForLookup>();

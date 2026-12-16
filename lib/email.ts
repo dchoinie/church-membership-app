@@ -6,6 +6,17 @@ import { eq } from "drizzle-orm";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
+/** Marks giving statement emails, so the Resend webhook can tell them from other emails */
+export const GIVING_STATEMENT_EMAIL_TAG = "giving_statement";
+
+function escapeHtml(value: string): string {
+  return value
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
 // Helper function to get church details
 async function getChurchDetails(churchId?: string | null) {
   if (!churchId) {
@@ -85,7 +96,7 @@ export async function sendInvitationEmail({
 
   // Fetch church details if churchId is provided
   const church = await getChurchDetails(churchId);
-  const churchName = church?.name || "Good Shepherd Admin";
+  const churchName = church?.name || "Simple Church Tools";
   const logoUrl = church?.logoUrl;
   const primaryColor = church?.primaryColor;
   const gradientStyle = getGradientStyle(primaryColor);
@@ -206,7 +217,7 @@ export async function sendPasswordResetEmail({
 
   // Fetch church details if churchId is provided
   const church = await getChurchDetails(churchId);
-  const churchName = church?.name || "Good Shepherd Admin";
+  const churchName = church?.name || "Simple Church Tools";
   const logoUrl = church?.logoUrl;
   const primaryColor = church?.primaryColor;
   const gradientStyle = getGradientStyle(primaryColor);
@@ -425,7 +436,7 @@ export async function sendVerificationEmail({
 
   // Fetch church details if churchId is provided
   const church = await getChurchDetails(churchId);
-  const churchName = church?.name || "Good Shepherd Admin";
+  const churchName = church?.name || "Simple Church Tools";
   const logoUrl = church?.logoUrl;
   const primaryColor = church?.primaryColor;
   const gradientStyle = getGradientStyle(primaryColor);
@@ -533,7 +544,7 @@ export async function sendGivingStatementEmail({
   totalAmount: number;
   pdfUrl: string;
   statementNumber?: string | null;
-}): Promise<{ success: boolean; error?: string }> {
+}): Promise<{ success: boolean; error?: string; emailId?: string }> {
   try {
     if (!process.env.RESEND_API_KEY) {
       return {
@@ -565,6 +576,7 @@ export async function sendGivingStatementEmail({
       from: fromEmail,
       to,
       subject: `${year} Giving Statement - ${churchName}`,
+      tags: [{ name: "type", value: GIVING_STATEMENT_EMAIL_TAG }],
       html: `
         <!DOCTYPE html>
         <html>
@@ -655,13 +667,56 @@ Important: This statement meets IRS requirements for donor acknowledgment. No go
       };
     }
 
-    return { success: true };
+    return { success: true, emailId: data?.id };
   } catch (error) {
     console.error("Error sending giving statement email:", error);
     return {
       success: false,
       error: error instanceof Error ? error.message : "Unknown error",
     };
+  }
+}
+
+/** Tells staff that a giving statement they sent didn't arrive. Throws if it can't be sent. */
+export async function sendStatementBouncedEmail({
+  to,
+  churchName,
+  householdName,
+  year,
+  recipientEmail,
+  reason,
+}: {
+  to: string[];
+  churchName: string;
+  householdName: string;
+  year: number;
+  recipientEmail: string;
+  reason: string;
+}) {
+  if (to.length === 0) return;
+
+  const intro = `The ${year} giving statement for ${householdName} could not be delivered to ${recipientEmail}.`;
+  const nextStep =
+    "Check the email address on the member's record, then go to Reports > Individual Tax Statements and send it again. You can also download the statement there and print it.";
+
+  const { error } = await resend.emails.send({
+    from: process.env.RESEND_FROM_EMAIL || "onboarding@resend.dev",
+    to,
+    subject: `Giving statement not delivered: ${householdName}`,
+    html: `
+      <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue', Arial, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
+        <h2 style="color: #1f2937;">A giving statement wasn't delivered</h2>
+        <p>${escapeHtml(intro)}</p>
+        <p><strong>Reason:</strong> ${escapeHtml(reason)}</p>
+        <p>${escapeHtml(nextStep)}</p>
+        <p style="color: #6b7280; font-size: 14px;">${escapeHtml(churchName)}</p>
+      </div>
+    `,
+    text: `${intro}\n\nReason: ${reason}\n\n${nextStep}\n\n${churchName}`,
+  });
+
+  if (error) {
+    throw new Error(`Failed to send email: ${error.message}`);
   }
 }
 
