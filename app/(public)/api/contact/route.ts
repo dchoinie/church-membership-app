@@ -4,21 +4,24 @@ import { checkRateLimit, RATE_LIMITS } from "@/lib/rate-limit";
 
 const resend = new Resend(process.env.RESEND_API_KEY);
 
-// Spam detection patterns
-const SPAM_PATTERNS = [
-  /\b(buy\s+now|click\s+here|free\s+money|make\s+money|guaranteed|limited\s+time|act\s+now)\b/gi,
-  /\b(viagra|cialis|casino|poker|lottery|winner|prize)\b/gi,
-  /\b(http[s]?:\/\/[^\s]+)/gi, // URLs in message
-  /(.)\1{4,}/g, // Repeated characters (e.g., "aaaaa")
-];
+// Spam checks. reCAPTCHA does most of the work; these only catch what's clearly spam, because a
+// message dropped by mistake is a church's question that never arrives (the sender is told it
+// was sent). No /g flag: a global pattern remembers where its last match ended, so reusing it
+// would skip text on the next message.
+const SPAM_WORDS =
+  /\b(viagra|cialis|casino|lottery|bitcoin|forex|escort|backlinks?|seo\s+services|free\s+money|make\s+money\s+(fast|online))\b/i;
+const URL_PATTERN = /https?:\/\/\S+|www\.\S+/gi; // only used with match(), which resets it
+const MAX_LINKS = 2; // a church site or a screenshot link is normal; a list of links isn't
+const REPEATED_CHARACTERS = /(.)\1{9,}/; // ten or more of one character in a row
 
 // Honeypot field name (hidden field that bots might fill)
 const HONEYPOT_FIELD = "website";
 
 /**
- * Verify reCAPTCHA token with Google
+ * Verify a reCAPTCHA v3 token with Google. The token must come from the contact form's "submit"
+ * action on the site the request came to, with a score of at least 0.5 (1.0 = human, 0.0 = bot).
  */
-async function verifyRecaptcha(token: string): Promise<boolean> {
+async function verifyRecaptcha(token: string, expectedHostname: string): Promise<boolean> {
   if (!process.env.RECAPTCHA_SECRET_KEY) {
     console.warn("RECAPTCHA_SECRET_KEY not set, skipping verification");
     return true; // Allow in development if not configured
@@ -34,54 +37,41 @@ async function verifyRecaptcha(token: string): Promise<boolean> {
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
       },
-      body: `secret=${process.env.RECAPTCHA_SECRET_KEY}&response=${token}`,
+      body: new URLSearchParams({ secret: process.env.RECAPTCHA_SECRET_KEY, response: token }),
     });
 
     const data = await response.json();
-    
-    // For v3: check success and score (0.0 = bot, 1.0 = human)
-    // For v2: just check success
-    if (data.success === true) {
-      // If score exists (v3), require score >= 0.5
-      // If no score (v2), just check success
-      if (data.score !== undefined) {
-        return data.score >= 0.5;
-      }
-      return true; // v2 - success is enough
+    if (data.success !== true) return false;
+    // A token made for another action or another site can't be reused here
+    if (data.action !== undefined && data.action !== "submit") return false;
+    const withoutWww = (hostname: string) => hostname.replace(/^www\./, "");
+    if (data.hostname !== undefined && withoutWww(data.hostname) !== withoutWww(expectedHostname)) {
+      return false;
     }
-    return false;
+    // v3 sends a score; v2 doesn't, and success is enough there
+    return data.score === undefined || data.score >= 0.5;
   } catch (error) {
     console.error("Error verifying reCAPTCHA:", error);
     return false;
   }
 }
 
-/**
- * Check if message contains spam patterns
- */
-function containsSpam(text: string): boolean {
-  const lowerText = text.toLowerCase();
-  
-  // Check against spam patterns
-  for (const pattern of SPAM_PATTERNS) {
-    if (pattern.test(text)) {
-      return true;
-    }
-  }
+/** Why a message looks like spam, or null if it doesn't */
+function getSpamReason(text: string): string | null {
+  if (SPAM_WORDS.test(text)) return "spam words";
+  if ((text.match(URL_PATTERN) ?? []).length > MAX_LINKS) return "too many links";
+  if (REPEATED_CHARACTERS.test(text)) return "repeated characters";
 
-  // Check for excessive capitalization
-  const upperCaseRatio = (text.match(/[A-Z]/g) || []).length / text.length;
-  if (upperCaseRatio > 0.5 && text.length > 20) {
-    return true;
-  }
+  // Mostly capitals (counted over letters, so numbers and punctuation don't count)
+  const letters = text.match(/[a-z]/gi) ?? [];
+  const capitals = text.match(/[A-Z]/g) ?? [];
+  if (letters.length > 20 && capitals.length / letters.length > 0.7) return "mostly capitals";
 
-  // Check for excessive special characters
-  const specialCharRatio = (text.match(/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/g) || []).length / text.length;
-  if (specialCharRatio > 0.3) {
-    return true;
-  }
+  // Mostly symbols
+  const symbols = text.match(/[!@#$%^&*()_+\-=\[\]{};':"\\|,.<>\/?]/g) ?? [];
+  if (symbols.length / text.length > 0.3) return "mostly symbols";
 
-  return false;
+  return null;
 }
 
 /**
@@ -146,7 +136,7 @@ export async function POST(request: Request) {
         );
       }
 
-      const recaptchaValid = await verifyRecaptcha(recaptchaToken);
+      const recaptchaValid = await verifyRecaptcha(recaptchaToken, new URL(request.url).hostname);
       if (!recaptchaValid) {
         return NextResponse.json(
           { error: "reCAPTCHA verification failed" },
@@ -176,8 +166,9 @@ export async function POST(request: Request) {
     }
 
     // Spam detection
-    if (containsSpam(sanitizedMessage) || containsSpam(sanitizedName)) {
-      console.warn("Spam detected in contact form submission");
+    const spamReason = getSpamReason(sanitizedMessage) ?? getSpamReason(sanitizedName);
+    if (spamReason) {
+      console.warn(`[Contact form] Message dropped as spam (${spamReason})`);
       // Return success to avoid revealing spam detection
       return NextResponse.json({ success: true });
     }

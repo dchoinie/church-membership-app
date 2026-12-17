@@ -236,8 +236,11 @@ export default function LandingPageClient() {
     );
   }
 
-  const handleContactSubmit = async (e: React.FormEvent) => {
+  const handleContactSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
+    // The hidden honeypot field: people never see it, so only bots fill it in. Read now, as the
+    // form element isn't available on the event after the awaits below.
+    const honeypot = String(new FormData(e.currentTarget).get("website") ?? "");
     setIsSubmittingContact(true);
     setContactSuccess(false);
     setContactError(null);
@@ -283,6 +286,7 @@ export default function LandingPageClient() {
           email: contactFormData.email,
           message: contactFormData.message,
           recaptchaToken,
+          website: honeypot,
         }),
       });
 
