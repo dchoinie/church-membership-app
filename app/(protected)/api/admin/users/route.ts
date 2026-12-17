@@ -36,7 +36,7 @@ export async function GET(request: Request) {
             id: null,
             name: null,
             email: inv.email,
-            role: "viewer" as const,
+            role: inv.role,
             status: isExpired ? ("expired" as const) : ("invited" as const),
             createdAt: inv.expiresAt || null,
             emailVerified: false,
@@ -123,7 +123,7 @@ export async function GET(request: Request) {
         id: null,
         name: null,
         email: inv.email,
-        role: "viewer" as const, // Default role for pending invitations
+        role: inv.role,
         status: isExpired ? ("expired" as const) : ("invited" as const),
         createdAt: inv.expiresAt || null,
         emailVerified: false,

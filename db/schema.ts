@@ -167,6 +167,7 @@ export const invitations = pgTable(
       .references(() => churches.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
     code: text("code").notNull().unique(),
+    role: userRoleEnum("role").notNull().default("viewer"),
     expiresAt: timestamp("expires_at"),
     acceptedAt: timestamp("accepted_at"),
   },

@@ -1,0 +1,1 @@
+ALTER TABLE "invitations" ADD COLUMN "role" "user_role_enum" DEFAULT 'viewer' NOT NULL;

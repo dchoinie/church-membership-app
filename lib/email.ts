@@ -136,7 +136,7 @@ export async function sendInvitationEmail({
             </p>
             
             <p style="color: #4b5563; font-size: 16px;">
-              Click the button below to accept your invitation and create your account:
+              Click the button below to accept. If you already have a Simple Church Tools account with this email address, sign in with it. Otherwise, you can create one.
             </p>
             
             <div style="text-align: center; margin: 30px 0;">
@@ -171,6 +171,8 @@ ${inviterName ? `${inviterName} has` : "You've been"} invited to join the ${chur
 
 Accept your invitation by visiting:
 ${inviteLink}
+
+If you already have a Simple Church Tools account with this email address, sign in with it. Otherwise, you can create one.
 
 Your invitation code: ${inviteCode}
 

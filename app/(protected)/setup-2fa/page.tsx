@@ -14,6 +14,11 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, ShieldCheck, Copy, Check } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import {
+  acceptInviteAsCurrentUser,
+  goToJoinedChurch,
+  takePendingInvite,
+} from "@/lib/invite-client";
 import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { toast } from "sonner";
@@ -115,6 +120,16 @@ export default function Setup2FAPage() {
         if (isVerifyOnly) {
           // Verification-only flow - redirect to dashboard
           await authClient.getSession();
+          // Signing in to accept an invitation: accept it now and go to that church
+          const inviteCode = takePendingInvite();
+          if (inviteCode) {
+            try {
+              goToJoinedChurch(await acceptInviteAsCurrentUser(inviteCode));
+              return;
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : "Failed to accept the invitation");
+            }
+          }
           router.replace("/dashboard");
         } else {
           setStep("backup-codes");

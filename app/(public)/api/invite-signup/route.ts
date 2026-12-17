@@ -2,97 +2,88 @@ import { NextResponse } from "next/server";
 import { eq } from "drizzle-orm";
 
 import { db } from "@/db";
-import { churches, invitations } from "@/db/schema";
 import { auth } from "@/lib/auth";
 import { user } from "@/auth-schema";
-import { addUserToChurch } from "@/lib/tenant-db";
-import { sendSuperAdminInviteJoinAlert } from "@/lib/email";
+import {
+  acceptInvite,
+  assertRoomForInvite,
+  getUsableInvite,
+  hasAccount,
+  InviteError,
+} from "@/lib/invitations";
+import { isSetupComplete } from "@/lib/setup-helpers";
 
+/**
+ * POST { email, password, name, inviteCode }
+ * Create an account from an invitation and join the church with the invited role. Doesn't sign
+ * the user in. People who already have an account sign in and use /api/invite/accept instead.
+ */
 export async function POST(request: Request) {
   try {
     const { email, password, name, inviteCode } = await request.json();
 
-    if (!email || !password || !name || !inviteCode) {
+    if (!email || typeof email !== "string" || !password || !name || !inviteCode) {
       return NextResponse.json(
         { error: "Missing required fields." },
         { status: 400 },
       );
     }
 
-    const invite = await db.query.invitations.findFirst({
-      where: eq(invitations.code, inviteCode),
-    });
+    const invite = await getUsableInvite(inviteCode);
+    if (invite.email.toLowerCase() !== email.trim().toLowerCase()) {
+      throw new InviteError("This invitation was sent to a different email address.");
+    }
 
-    const isExpired =
-      invite?.expiresAt && invite.expiresAt.getTime() < Date.now();
-
-    if (
-      !invite ||
-      invite.email !== email ||
-      invite.acceptedAt ||
-      isExpired
-    ) {
+    if (await hasAccount(invite.email)) {
       return NextResponse.json(
-        { error: "Invite is invalid or expired." },
-        { status: 400 },
+        {
+          error: "You already have an account with this email address. Sign in to accept the invitation.",
+          code: "ACCOUNT_EXISTS",
+        },
+        { status: 409 },
       );
     }
 
+    // Before creating the account, so a full church doesn't leave a user without a church
+    await assertRoomForInvite(invite);
+
     const response = await auth.api.signUpEmail({
-      body: { email, password, name },
+      body: { email: invite.email, password, name },
       headers: request.headers,
       asResponse: true,
     });
+    const signupData = await response.json().catch(() => null);
+    const userId: string | undefined = signupData?.user?.id;
 
-    if (response.ok) {
-      // Clone the response to read the body without consuming it
-      const clonedResponse = response.clone();
-      const signupData = await clonedResponse.json();
-      const userId = signupData.user?.id;
-
-      if (userId && invite.churchId) {
-        // Add user to church via junction table with default role (viewer)
-        // Role can be updated later by admin via the manage-admin-access page
-        await addUserToChurch(userId, invite.churchId, "viewer");
-      }
-
-      // Mark invitation as accepted
-      await db
-        .update(invitations)
-        .set({ acceptedAt: new Date() })
-        .where(eq(invitations.id, invite.id));
-
-      // For invited users, automatically mark email as verified
-      // They've already been invited via email, so no need for separate verification
-      // Require 2FA setup before dashboard access (new users must complete MFA)
-      if (userId) {
-        await db
-          .update(user)
-          .set({ emailVerified: true, requires2FASetup: true })
-          .where(eq(user.id, userId));
-      }
-
-      // Super admin alert for invite join (fire-and-forget)
-      if (userId && invite.churchId) {
-        const church = await db.query.churches.findFirst({
-          where: eq(churches.id, invite.churchId),
-          columns: { name: true },
-        });
-        sendSuperAdminInviteJoinAlert({
-          userName: name,
-          userEmail: email,
-          churchName: church?.name ?? "Unknown Church",
-          churchId: invite.churchId,
-        }).catch((err) => console.error("Super admin invite join alert error:", err));
-      }
-
-      // Return the original auth response which includes the session cookie
-      // The user will be signed in and can proceed directly to dashboard
-      return response;
+    if (!response.ok || !userId) {
+      return NextResponse.json(
+        { error: signupData?.message || "Failed to create account" },
+        { status: response.ok ? 500 : response.status },
+      );
     }
 
-    return response;
+    // For invited users, automatically mark email as verified
+    // They've already been invited via email, so no need for separate verification
+    // Require 2FA setup before dashboard access (new users must complete MFA)
+    // Done before joining: if that fails, they can sign in and accept the invitation again
+    await db
+      .update(user)
+      .set({ emailVerified: true, requires2FASetup: true })
+      .where(eq(user.id, userId));
+
+    const church = await acceptInvite(invite, { id: userId, name, email: invite.email });
+
+    return NextResponse.json({
+      success: true,
+      churchName: church.name,
+      subdomain: church.subdomain,
+      hasAccess: isSetupComplete(church),
+      requires2FASetup: true,
+    });
   } catch (error) {
+    if (error instanceof InviteError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
     console.error("Invite signup error:", error);
     return NextResponse.json(
       { error: "An error occurred during signup." },
@@ -100,4 +91,3 @@ export async function POST(request: Request) {
     );
   }
 }
-

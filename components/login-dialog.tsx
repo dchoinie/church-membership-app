@@ -19,6 +19,12 @@ import { Loader2 } from "lucide-react";
 import { ChurchSelector } from "@/components/church-selector";
 import { ChurchIcon } from "@/components/ui/church-loading";
 import { cn } from "@/lib/utils";
+import {
+  acceptInviteAsCurrentUser,
+  goToJoinedChurch,
+  setPendingInvite,
+  takePendingInvite,
+} from "@/lib/invite-client";
 
 interface LoginDialogProps {
   open: boolean;
@@ -39,6 +45,13 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
     name: "",
     password: "",
   });
+  // About the invitation, once its code has been checked. hasAccount: sign in to accept it,
+  // rather than create an account.
+  const [inviteDetails, setInviteDetails] = useState<{
+    churchName: string | null;
+    hasAccount: boolean;
+  } | null>(null);
+  const { data: session } = authClient.useSession();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [loadingPhase, setLoadingPhase] = useState<"signing-in" | "gathering-church-info" | null>(null);
   const [isValidatingInvite, setIsValidatingInvite] = useState(false);
@@ -81,6 +94,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
       setActiveTab("signin");
       setSignInData({ email: "", password: "" });
       setInviteData({ inviteCode: "", email: "", name: "", password: "" });
+      setInviteDetails(null);
       setError(null);
       setInviteValidationError(null);
       setIsRateLimited(false);
@@ -98,6 +112,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
     const validateInviteCode = async () => {
       if (!inviteData.inviteCode || inviteData.inviteCode.length < 10) {
         setInviteValidationError(null);
+        setInviteDetails(null);
         setInviteData((prev) => ({ ...prev, email: "" }));
         return;
       }
@@ -117,12 +132,14 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
 
         if (data.valid && data.email) {
           setInviteData((prev) => ({ ...prev, email: data.email }));
+          setInviteDetails({ churchName: data.churchName, hasAccount: data.hasAccount });
           setInviteValidationError(null);
         } else {
           throw new Error("Invalid invitation code");
         }
       } catch (err) {
         setInviteValidationError(err instanceof Error ? err.message : "Invalid invitation code");
+        setInviteDetails(null);
         setInviteData((prev) => ({ ...prev, email: "" }));
       } finally {
         setIsValidatingInvite(false);
@@ -239,6 +256,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
           // If user has multiple churches, show selector instead of auto-redirecting
           if (multipleChurches && churches && churches.length > 1) {
             setAvailableChurches(churches);
+            setRequires2FASetupForRedirect(requires2FASetup ?? false);
             setShowChurchSelector(true);
             setIsSubmitting(false);
             return;
@@ -446,30 +464,69 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
     }
   };
 
+  const inviteHasAccount = inviteDetails?.hasAccount ?? false;
+  const isSignedInAsInvitee =
+    inviteHasAccount && session?.user?.email?.toLowerCase() === inviteData.email.toLowerCase();
+
+  /** Sign in to accept an invitation. Returns false if the user was sent elsewhere first. */
+  const signInForInvite = async (): Promise<boolean> => {
+    const { data, error: signInError } = await authClient.signIn.email({
+      email: inviteData.email,
+      password: inviteData.password,
+    });
+
+    if (signInError) {
+      throw new Error(
+        signInError.status === 429
+          ? "Too many sign-in attempts. Please try again in 15 minutes."
+          : "Could not sign in. Please check your password and try again."
+      );
+    }
+    // The auth client is already on its way to /setup-2fa for the code
+    return !(data as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect;
+  };
+
   const handleInviteSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    setIsSubmitting(true);
     setError(null);
 
-    if (!inviteData.inviteCode || !inviteData.email || !inviteData.name || !inviteData.password) {
-      setError("All fields are required");
-      setIsSubmitting(false);
-      return;
-    }
-
-    if (inviteValidationError) {
+    if (inviteValidationError || !inviteDetails) {
       setError("Please enter a valid invitation code");
-      setIsSubmitting(false);
       return;
     }
-
-    if (inviteData.password.length < 8) {
+    if (!isSignedInAsInvitee && !inviteData.password) {
+      setError("Password is required");
+      return;
+    }
+    if (!inviteHasAccount && !inviteData.name.trim()) {
+      setError("Your name is required");
+      return;
+    }
+    if (!inviteHasAccount && inviteData.password.length < 8) {
       setError("Password must be at least 8 characters");
-      setIsSubmitting(false);
       return;
     }
 
+    setIsSubmitting(true);
     try {
+      if (inviteHasAccount) {
+        if (!isSignedInAsInvitee) {
+          setPendingInvite(inviteData.inviteCode);
+          let signedIn: boolean;
+          try {
+            signedIn = await signInForInvite();
+          } catch (err) {
+            takePendingInvite();
+            throw err;
+          }
+          if (!signedIn) return; // /setup-2fa accepts the invitation after the 2FA code
+          takePendingInvite();
+        }
+        const church = await acceptInviteAsCurrentUser(inviteData.inviteCode);
+        goToJoinedChurch(church);
+        return;
+      }
+
       const response = await fetch("/api/invite-signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -480,107 +537,26 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
           inviteCode: inviteData.inviteCode,
         }),
       });
+      const data = await response.json().catch(() => ({}));
 
       if (!response.ok) {
-        const data = await response.json();
+        if (data.code === "ACCOUNT_EXISTS") {
+          setInviteDetails((prev) => prev && { ...prev, hasAccount: true });
+        }
         throw new Error(data.error || "Failed to create account");
       }
 
-      // Success - user is signed in via the API response
-      // Refresh session to get updated emailVerified status
-      await authClient.getSession();
-      
-      // For invited users, email is automatically verified, so redirect to church subdomain
-      // Follow the same flow as normal sign-in
-      setLoadingPhase("gathering-church-info");
+      // The account exists and has joined the church, but creating it doesn't sign the user in
       try {
-        const churchResponse = await fetch("/api/user/church-subdomain", {
-          credentials: "include",
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        });
-        
-        if (churchResponse.ok) {
-          const responseData = await churchResponse.json();
-          const { subdomain, hasAccess, multipleChurches, churches, requires2FASetup } = responseData;
-          
-          // If user has multiple churches, show selector instead of auto-redirecting
-          if (multipleChurches && churches && churches.length > 1) {
-            setAvailableChurches(churches);
-            setRequires2FASetupForRedirect(requires2FASetup ?? false);
-            setShowChurchSelector(true);
-            setIsSubmitting(false);
-            onOpenChange(false);
-            return;
-          }
-          
-          // New users must complete 2FA setup before accessing dashboard
-          if (requires2FASetup) {
-            const baseUrl = window.location.origin;
-            const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-            const isLvhMe = baseUrl.includes('lvh.me');
-            const port = window.location.port ? `:${window.location.port}` : '';
-            let setup2faUrl: string;
-            if (isLvhMe) {
-              setup2faUrl = `http://${subdomain}.lvh.me${port}/setup-2fa`;
-            } else if (isLocalhost) {
-              setup2faUrl = `http://${subdomain}.localhost${port}/setup-2fa`;
-            } else {
-              const url = new URL(baseUrl);
-              const rootHostname = url.hostname.split('.').slice(-2).join('.');
-              setup2faUrl = `https://${subdomain}.${rootHostname}${url.port ? `:${url.port}` : ''}/setup-2fa`;
-            }
-            onOpenChange(false);
-            window.location.href = setup2faUrl;
-            return;
-          }
-          
-          // Single church - proceed with redirect
-                    
-          // Build subdomain URL - redirect directly to /dashboard or /setup
-          const baseUrl = window.location.origin;
-          const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-          const isLvhMe = baseUrl.includes('lvh.me');
-          
-          const targetPath = hasAccess ? "/dashboard" : "/setup";
-          let subdomainUrl: string;
-          const port = window.location.port ? `:${window.location.port}` : '';
-          
-          if (isLvhMe) {
-            subdomainUrl = `http://${subdomain}.lvh.me${port}${targetPath}`;
-          } else if (isLocalhost) {
-            subdomainUrl = `http://${subdomain}.localhost${port}${targetPath}`;
-          } else {
-            // Extract root domain (remove any existing subdomain like 'www')
-            const url = new URL(baseUrl);
-            const hostname = url.hostname;
-            const parts = hostname.split('.');
-            // Get root domain (last 2 parts: domain.com)
-            const rootHostname = parts.slice(-2).join('.');
-            subdomainUrl = `https://${subdomain}.${rootHostname}${url.port ? `:${url.port}` : ''}${targetPath}`;
-          }
-          
-          onOpenChange(false);
-          // Redirect directly to /dashboard or /setup on subdomain
-          window.location.href = subdomainUrl;
-          return;
-        } else {
-          // If we can't fetch church info, redirect to root domain dashboard as fallback
-          onOpenChange(false);
-          router.push("/dashboard");
-          router.refresh();
-        }
-      } catch (err) {
-        // On error, redirect to root domain dashboard as fallback
-        console.error("Error fetching church subdomain after invite signup:", err);
-        onOpenChange(false);
-        router.push("/dashboard");
-        router.refresh();
+        await signInForInvite();
+      } catch {
+        setActiveTab("signin");
+        setSignInData({ email: inviteData.email, password: "" });
+        throw new Error("Your account was created. Please sign in to continue.");
       }
+      goToJoinedChurch(data);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to create account");
+      setError(err instanceof Error ? err.message : "Something went wrong. Please try again.");
     } finally {
       setIsSubmitting(false);
     }
@@ -747,6 +723,20 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
                 )}
               </div>
 
+              {inviteDetails && (
+                <div className="rounded-md bg-muted p-3 text-sm">
+                  {inviteDetails.churchName
+                    ? `You've been invited to join ${inviteDetails.churchName}. `
+                    : ""}
+                  {isSignedInAsInvitee
+                    ? "You're already signed in, so you can accept now."
+                    : inviteHasAccount
+                      ? "You already have an account, so sign in with your existing password to accept."
+                      : "Create your account to accept."}
+                </div>
+              )}
+
+              {!inviteHasAccount && (
               <div className="space-y-2">
                 <Label htmlFor="invite-name">Your Name</Label>
                 <Input
@@ -761,25 +751,41 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
                   className="h-11"
                 />
               </div>
+              )}
 
+              {!isSignedInAsInvitee && (
               <div className="space-y-2">
-                <Label htmlFor="invite-password">Password</Label>
+                <div className="flex items-center justify-between">
+                  <Label htmlFor="invite-password">Password</Label>
+                  {inviteHasAccount && (
+                    <Link
+                      href="/forgot-password"
+                      className="text-sm text-primary hover:underline font-medium"
+                      onClick={() => onOpenChange(false)}
+                    >
+                      Forgot Password?
+                    </Link>
+                  )}
+                </div>
                 <Input
                   id="invite-password"
                   name="password"
                   type="password"
-                  placeholder="Minimum 8 characters"
+                  placeholder={inviteHasAccount ? "Enter your password" : "Minimum 8 characters"}
                   value={inviteData.password}
                   onChange={handleInviteChange}
                   required
                   disabled={isSubmitting}
-                  minLength={8}
+                  minLength={inviteHasAccount ? undefined : 8}
                   className="h-11"
                 />
-                <p className="text-xs text-muted-foreground">
-                  Password must be at least 8 characters
-                </p>
+                {!inviteHasAccount && (
+                  <p className="text-xs text-muted-foreground">
+                    Password must be at least 8 characters
+                  </p>
+                )}
               </div>
+              )}
 
               {error && (
                 <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
@@ -792,7 +798,9 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
                 className="w-full h-11 cursor-pointer text-base font-semibold"
                 disabled={isSubmitting || isValidatingInvite || !!inviteValidationError}
               >
-                {isSubmitting ? "Creating Account..." : "Join Church"}
+                {isSubmitting
+                  ? inviteHasAccount ? "Joining..." : "Creating Account..."
+                  : inviteHasAccount && !isSignedInAsInvitee ? "Sign In and Join" : "Join Church"}
               </Button>
             </form>
           </TabsContent>

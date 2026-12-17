@@ -6,7 +6,7 @@ import { sendInvitationEmail } from "@/lib/email";
 import { requireAdmin } from "@/lib/api-helpers";
 import { user } from "@/auth-schema";
 import { invitations, churches } from "@/db/schema";
-import { eq, and } from "drizzle-orm";
+import { eq, and, isNull } from "drizzle-orm";
 import { createErrorResponse } from "@/lib/error-handler";
 import { checkCsrfToken } from "@/lib/csrf";
 import { sanitizeEmail } from "@/lib/sanitize";
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
     const subscriptionPlan = (church?.subscriptionPlan || "basic") as "basic" | "premium";
 
     // Validate role is available for the subscription plan
-    if (role && !isRoleAvailableForPlan(role, subscriptionPlan)) {
+    if (!isRoleAvailableForPlan(role, subscriptionPlan)) {
       const availableRoles = getAvailableRoles(subscriptionPlan);
       return NextResponse.json(
         { 
@@ -106,11 +106,12 @@ export async function POST(request: Request) {
     const existingInvitation = await db.query.invitations.findFirst({
       where: and(
         eq(invitations.email, sanitizedEmail),
-        eq(invitations.churchId, churchId)
+        eq(invitations.churchId, churchId),
+        isNull(invitations.acceptedAt)
       ),
     });
 
-    if (existingInvitation && !existingInvitation.acceptedAt) {
+    if (existingInvitation) {
       const isExpired =
         existingInvitation.expiresAt &&
         existingInvitation.expiresAt.getTime() < Date.now();
@@ -124,7 +125,7 @@ export async function POST(request: Request) {
     }
 
     // Create invitation with church ID
-    const inviteCode = await createInvite(sanitizedEmail, churchId);
+    const inviteCode = await createInvite(sanitizedEmail, churchId, role);
 
     // Send invitation email
     try {
