@@ -16,8 +16,7 @@ import {
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { authClient } from "@/lib/auth-client";
 import { Loader2 } from "lucide-react";
-import { ChurchSelector } from "@/components/church-selector";
-import { getSignInDestination, goToChurch } from "@/lib/church-navigation";
+import { continueToChurch } from "@/lib/church-navigation";
 import { ChurchIcon } from "@/components/ui/church-loading";
 import { cn } from "@/lib/utils";
 import {
@@ -60,19 +59,6 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
   const [error, setError] = useState<string | null>(null);
   const [isRateLimited, setIsRateLimited] = useState(false);
   const [retryAfter, setRetryAfter] = useState<number | null>(null);
-  const [showChurchSelector, setShowChurchSelector] = useState(false);
-  const [requires2FASetupForRedirect, setRequires2FASetupForRedirect] = useState(false);
-  const [availableChurches, setAvailableChurches] = useState<Array<{
-    id: string;
-    name: string;
-    subdomain: string;
-    role: string;
-    logoUrl?: string | null;
-    primaryColor?: string | null;
-    subscriptionStatus?: string;
-    hasAccess?: boolean;
-    stripeSubscriptionId?: string | null;
-  }>>([]);
 
   // Check for invite query parameter when dialog opens
   useEffect(() => {
@@ -166,6 +152,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
 
   const handleSignInSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    let isLeaving = false; // keeps the button busy while the next page loads
     setIsSubmitting(true);
     setError(null);
     setLoadingPhase("signing-in");
@@ -220,50 +207,17 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
         throw new Error(signInError.message || "Failed to sign in");
       }
 
-      // Use signInResponse directly - it contains all user data immediately after sign-in
-      // The cookie is set synchronously by the browser, no timeout needed
-      // Refresh session hook state for components using useSession()
-      await authClient.getSession();
-
-      // Check email verification status using signInResponse directly
-      if (signInResponse?.user && !signInResponse.user.emailVerified) {
-        // User is not verified, redirect to verification page
-        setLoadingPhase(null);
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("gatheringChurchInfo");
-        }
-        onOpenChange(false);
-        router.push("/verify-email");
-        router.refresh();
+      // With 2FA on, the auth client is already on its way to the page that asks for the code
+      if ((signInResponse as { twoFactorRedirect?: boolean } | null)?.twoFactorRedirect) {
+        isLeaving = true;
         return;
       }
 
-      // User is verified - fetch church subdomain and redirect to appropriate subdomain
-      // Login always happens from root domain, so we always need to fetch the subdomain
+      // /continue sends the user on: email verification, 2FA setup, their church, or the
+      // church picker
       setLoadingPhase("gathering-church-info");
-      try {
-        const destination = await getSignInDestination();
-
-        // Several churches: let the user pick one
-        if (destination.kind === "choose") {
-          setAvailableChurches(destination.churches);
-          setRequires2FASetupForRedirect(destination.requires2FASetup);
-          setShowChurchSelector(true);
-          setIsSubmitting(false);
-          return;
-        }
-
-        // One church: its 2FA setup, dashboard, or payment setup
-        onOpenChange(false);
-        goToChurch(destination.church);
-        return;
-      } catch (err) {
-        setError(err instanceof Error ? err.message : "Failed to fetch church subdomain. Please try again.");
-        setLoadingPhase(null);
-        sessionStorage.removeItem("gatheringChurchInfo");
-        setIsSubmitting(false);
-        return;
-      }
+      isLeaving = true;
+      continueToChurch();
     } catch (err) {
       // Handle rate limit errors specifically
       // When rate limited, the middleware returns 429 before better-auth processes it
@@ -313,40 +267,7 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
         }
       }
     } finally {
-      setIsSubmitting(false);
-    }
-  };
-
-  const handleChurchSelect = async (church: {
-    id: string;
-    name: string;
-    subdomain: string;
-    role: string;
-    subscriptionStatus?: string;
-    hasAccess?: boolean;
-    stripeSubscriptionId?: string | null;
-  }) => {
-    setIsSubmitting(true);
-    setLoadingPhase("gathering-church-info");
-    try {
-      // Lets the landing page show "Gathering church info" while the church's site loads
-      if (!requires2FASetupForRedirect) {
-        sessionStorage.setItem("gatheringChurchInfo", "true");
-      }
-      onOpenChange(false);
-      goToChurch({
-        subdomain: church.subdomain,
-        hasAccess: church.hasAccess,
-        requires2FASetup: requires2FASetupForRedirect,
-      });
-    } catch (err) {
-      const errorMessage = err instanceof Error ? err.message : "Failed to redirect to church. Please try again.";
-      setError(errorMessage);
-      setLoadingPhase(null);
-      if (typeof window !== "undefined") {
-        sessionStorage.removeItem("gatheringChurchInfo");
-      }
-      setIsSubmitting(false);
+      if (!isLeaving) setIsSubmitting(false);
     }
   };
 
@@ -475,20 +396,6 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
             activeTab === "invite" && "min-h-[360px] max-h-[55vh]"
           )}>
             <TabsContent value="signin" className="space-y-4 data-[state=inactive]:hidden">
-            {showChurchSelector ? (
-              <div className="space-y-4">
-                <ChurchSelector
-                  churches={availableChurches}
-                  onSelect={handleChurchSelect}
-                  isLoading={isSubmitting}
-                />
-                {error && (
-                  <div className="rounded-md bg-destructive/10 p-3 text-sm text-destructive">
-                    {error}
-                  </div>
-                )}
-              </div>
-            ) : (
               <form onSubmit={handleSignInSubmit} className="space-y-4">
                 <div className="space-y-2">
                   <Label htmlFor="signin-email">Email Address</Label>
@@ -556,7 +463,6 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
                   </Link>
                 </p>
               </form>
-            )}
           </TabsContent>
 
             <TabsContent value="invite" className="space-y-4 overflow-y-auto min-h-0 flex-1 data-[state=inactive]:hidden">

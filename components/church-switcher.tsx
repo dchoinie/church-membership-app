@@ -14,6 +14,7 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Building2, Plus, Loader2, ChevronDown } from "lucide-react";
 import { authClient } from "@/lib/auth-client";
+import { continueToChurch } from "@/lib/church-navigation";
 
 interface Church {
   id: string;
@@ -71,31 +72,9 @@ export function ChurchSwitcher() {
     if (isSwitching || church.id === currentChurch?.id) return;
 
     setIsSwitching(true);
-    try {
-      // Build subdomain URL
-      const baseUrl = window.location.origin;
-      const isLocalhost = baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1");
-      const isLvhMe = baseUrl.includes("lvh.me");
-
-      let subdomainUrl: string;
-      const port = window.location.port ? `:${window.location.port}` : "";
-      if (isLvhMe) {
-        subdomainUrl = `http://${church.subdomain}.lvh.me${port}${pathname}`;
-      } else if (isLocalhost) {
-        subdomainUrl = `http://${church.subdomain}.localhost${port}${pathname}`;
-      } else {
-        const url = new URL(baseUrl);
-        const hostname = url.hostname;
-        const parts = hostname.split(".");
-        const rootHostname = parts.slice(-2).join(".");
-        subdomainUrl = `https://${church.subdomain}.${rootHostname}${url.port ? `:${url.port}` : ""}${pathname}`;
-      }
-
-      window.location.href = subdomainUrl;
-    } catch (error) {
-      console.error("Error switching church:", error);
-      setIsSwitching(false);
-    }
+    // Through /continue, so the choice is remembered for the next sign-in. Stays on the same page
+    // in the other church.
+    continueToChurch({ church: church.subdomain, next: pathname });
   };
 
   const handleAddChurch = () => {

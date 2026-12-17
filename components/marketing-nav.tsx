@@ -3,6 +3,7 @@
 import { Button } from "@/components/ui/button";
 import { Church, ArrowRight, LogIn } from "lucide-react";
 import Link from "next/link";
+import { authClient } from "@/lib/auth-client";
 
 interface MarketingNavProps {
   onLoginClick: () => void;
@@ -10,6 +11,9 @@ interface MarketingNavProps {
 }
 
 export function MarketingNav({ onLoginClick, onSignupClick }: MarketingNavProps) {
+  const { data: session } = authClient.useSession();
+  const isSignedIn = !!session?.user;
+
   const handleScrollTo = (sectionId: string) => {
     const element = document.getElementById(sectionId);
     if (element) {
@@ -51,14 +55,24 @@ export function MarketingNav({ onLoginClick, onSignupClick }: MarketingNavProps)
           
           {/* Buttons - Right */}
           <div className="flex items-center gap-4 ml-auto">
-            <Button
-              variant="outline"
-              onClick={onLoginClick}
-              className="hidden sm:flex cursor-pointer"
-            >
-              <LogIn className="mr-2 h-5 w-5" />
-              Sign In
-            </Button>
+            {isSignedIn ? (
+              // A plain link: /continue is a server redirect to the user's church
+              <Button variant="outline" asChild className="hidden sm:flex">
+                <a href="/continue">
+                  <ArrowRight className="mr-2 h-5 w-5" />
+                  Go to my church
+                </a>
+              </Button>
+            ) : (
+              <Button
+                variant="outline"
+                onClick={onLoginClick}
+                className="hidden sm:flex cursor-pointer"
+              >
+                <LogIn className="mr-2 h-5 w-5" />
+                Sign In
+              </Button>
+            )}
             <Button 
               onClick={onSignupClick} 
               variant="gold"

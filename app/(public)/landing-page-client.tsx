@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useEffect, useMemo } from "react";
-import { useSearchParams, useRouter, usePathname } from "next/navigation";
+import { useSearchParams, usePathname } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -25,7 +25,7 @@ import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
 import { SUBSCRIPTION_PLANS } from "@/lib/pricing";
 import { useMarketing } from "@/components/marketing-context";
 import { authClient } from "@/lib/auth-client";
-import { isSetupComplete } from "@/lib/setup-helpers";
+import { continueToChurch } from "@/lib/church-navigation";
 import Image from "next/image";
 import {
   GridPattern,
@@ -93,9 +93,8 @@ export default function LandingPageClient() {
     return verified === "true" && signin === "true";
   }, [searchParams]);
 
-  // Get session and router - needed for authentication checks
+  // Session - needed for authentication checks
   const { data: session, isPending: isSessionPending } = authClient.useSession();
-  const router = useRouter();
   const pathname = usePathname();
 
   // Auto-open login dialog if on subdomain AND user is not authenticated
@@ -179,48 +178,15 @@ export default function LandingPageClient() {
     }
   }, [showVerifiedMessage, openLogin]);
 
-  // Redirect authenticated users on subdomain root to /dashboard or /setup
-  // This is a safety net for edge cases (client-side navigation, race conditions)
-  // Middleware already handles server-side redirects, but this catches cases where:
-  // - Client-side navigation bypasses middleware
-  // - Session hook updates after middleware check
-  // Optimized: Only fetch church data if middleware didn't redirect (edge case)
-  // Middleware already validated subscription status, so this is just a fallback
+  // Signed-in users on a church's "/" belong in the church. Middleware usually redirects them
+  // first; this catches the rest (such as the session arriving after the page loaded).
+  // /continue on this site picks the dashboard, payment setup or 2FA setup.
   useEffect(() => {
-    if (isSubdomain && !isSessionPending && session?.user?.emailVerified) {
-      // Check if we're already being redirected by middleware
-      // If pathname is still "/", middleware didn't redirect (edge case)
-      if (pathname === "/") {
-        // Fetch church data to determine redirect path
-        // This is optimized - only runs in edge cases where middleware didn't catch it
-        const checkSubscriptionAndRedirect = async () => {
-          try {
-            const response = await fetch("/api/church", {
-              credentials: "include",
-            });
-            
-            if (response.ok) {
-              const { church } = await response.json();
-              
-              // Redirect to appropriate page
-              const targetPath = isSetupComplete(church) ? "/dashboard" : "/setup";
-              router.replace(targetPath);
-            } else {
-              // If can't fetch church, default to setup
-              router.replace("/setup");
-            }
-          } catch (error) {
-            console.error("Error checking subscription:", error);
-            // Default to setup on error
-            router.replace("/setup");
-          }
-        };
-        
-        checkSubscriptionAndRedirect();
-      }
+    if (isSubdomain && !isSessionPending && session?.user?.emailVerified && pathname === "/") {
+      continueToChurch();
     }
-  }, [isSubdomain, isSessionPending, session, pathname, router]);
-  
+  }, [isSubdomain, isSessionPending, session, pathname]);
+
   if (isSubdomain) {
     // If user is authenticated, show loading while redirecting (handled by useEffect above)
     if (session?.user?.emailVerified) {

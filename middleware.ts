@@ -31,6 +31,7 @@ const PUBLIC_ROUTES = [
   "/api/contact", // Contact form on marketing site
   "/api/stripe/webhook",
   "/api/user", // User API routes use better-auth, not Supabase
+  "/continue", // Sends signed-in users to their church; checks the session itself
 ];
 
 // Setup route - accessible before setup is complete

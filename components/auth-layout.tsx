@@ -50,7 +50,7 @@ const navSections = [
   },
 ];
 
-const publicRoutes = ["/", "/login", "/forgot-password", "/reset-password", "/verify-email", "/privacy", "/terms", "/about"];
+const publicRoutes = ["/", "/login", "/forgot-password", "/reset-password", "/verify-email", "/privacy", "/terms", "/about", "/continue/choose"];
 const setupRoutes = ["/setup", "/setup-2fa"];
 const adminRoutesPrefix = "/admin";
 

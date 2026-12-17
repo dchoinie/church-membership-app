@@ -1,7 +1,7 @@
 /** Browser helpers for joining a church from an invitation */
 
 import { apiFetch } from "@/lib/api-client";
-import { goToChurch } from "@/lib/church-navigation";
+import { continueToChurch } from "@/lib/church-navigation";
 
 const PENDING_INVITE_KEY = "pendingInviteCode";
 
@@ -41,7 +41,7 @@ export async function acceptInviteAsCurrentUser(inviteCode: string): Promise<Joi
   return data;
 }
 
-/** Go to the church the user just joined: 2FA setup if they need it, otherwise the dashboard */
+/** Go to the church the user just joined (/continue picks 2FA setup, dashboard or payment setup) */
 export function goToJoinedChurch(church: JoinedChurch): void {
-  goToChurch(church);
+  continueToChurch({ church: church.subdomain });
 }

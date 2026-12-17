@@ -15,6 +15,7 @@ import {
 import { CheckCircle2, XCircle, Loader2, Building2 } from "lucide-react";
 import { SUBSCRIPTION_PLANS } from "@/lib/pricing";
 import { authClient } from "@/lib/auth-client";
+import { continueToChurch } from "@/lib/church-navigation";
 
 export default function AddChurchPage() {
   const router = useRouter();
@@ -138,26 +139,9 @@ export default function AddChurchPage() {
       setCreatedChurch({ subdomain: data.subdomain });
 
       // Redirect to new church's subdomain after a short delay
+      // Through /continue, which remembers the new church and opens its payment setup
       setTimeout(() => {
-        const baseUrl = window.location.origin;
-        const isLocalhost = baseUrl.includes("localhost") || baseUrl.includes("127.0.0.1");
-        const isLvhMe = baseUrl.includes("lvh.me");
-
-        let subdomainUrl: string;
-        const port = window.location.port ? `:${window.location.port}` : "";
-        if (isLvhMe) {
-          subdomainUrl = `http://${data.subdomain}.lvh.me${port}/dashboard`;
-        } else if (isLocalhost) {
-          subdomainUrl = `http://${data.subdomain}.localhost${port}/dashboard`;
-        } else {
-          const url = new URL(baseUrl);
-          const hostname = url.hostname;
-          const parts = hostname.split(".");
-          const rootHostname = parts.slice(-2).join(".");
-          subdomainUrl = `https://${data.subdomain}.${rootHostname}${url.port ? `:${url.port}` : ""}/dashboard`;
-        }
-
-        window.location.href = subdomainUrl;
+        continueToChurch({ church: data.subdomain });
       }, 2000);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to create church");
