@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import {
@@ -20,10 +20,17 @@ import {
   takePendingInvite,
 } from "@/lib/invite-client";
 import { ChurchLoadingIndicator } from "@/components/ui/church-loading";
+import { ChurchSelector } from "@/components/church-selector";
+import {
+  getSignInDestination,
+  goToChurch,
+  isOnRootDomain,
+  type SignInChurch,
+} from "@/lib/church-navigation";
 import { InputOTP, InputOTPGroup, InputOTPSlot } from "@/components/ui/input-otp";
 import { toast } from "sonner";
 
-type Step = "password" | "qr" | "verify" | "verify-only" | "backup-codes" | "done";
+type Step = "password" | "qr" | "verify" | "verify-only" | "backup-codes" | "choose-church" | "done";
 
 export default function Setup2FAPage() {
   const router = useRouter();
@@ -39,6 +46,35 @@ export default function Setup2FAPage() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [copiedCodes, setCopiedCodes] = useState(false);
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null);
+  const [churches, setChurches] = useState<SignInChurch[]>([]);
+  const hasLeftPage = useRef(false); // the session can update more than once; leave only once
+
+  /**
+   * Leave this page once 2FA is done. On a church's own site that's its dashboard. On the main
+   * site (where everyone signs in) no church is selected and /dashboard only leads back to the
+   * home page, so go to the user's church, or let them pick when they have several.
+   */
+  const continueToChurch = async () => {
+    if (!isOnRootDomain()) {
+      // A full page load, as church data and permissions couldn't be loaded until now
+      window.location.href = "/dashboard";
+      return;
+    }
+    try {
+      const destination = await getSignInDestination();
+      if (destination.kind === "choose") {
+        setChurches(destination.churches);
+        setStep("choose-church");
+        setIsSubmitting(false);
+        return;
+      }
+      // 2FA is set up now, whatever the account record said when this page loaded
+      goToChurch({ ...destination.church, requires2FASetup: false });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "We couldn't find your church. Please try again.");
+      setIsSubmitting(false);
+    }
+  };
 
   // Check authentication (skip for verify-only mode - user has pending 2FA)
   useEffect(() => {
@@ -47,9 +83,10 @@ export default function Setup2FAPage() {
       router.replace("/?login=true");
       return;
     }
-    // If user already has 2FA enabled and not in verify mode, redirect to dashboard
-    if (session?.user && (session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled && !isVerifyOnly) {
-      router.replace("/dashboard");
+    // If user already has 2FA enabled and not in verify mode, there's nothing to set up
+    if (session?.user && (session.user as { twoFactorEnabled?: boolean }).twoFactorEnabled && !isVerifyOnly && !hasLeftPage.current) {
+      hasLeftPage.current = true;
+      continueToChurch();
     }
   }, [session, isSessionPending, router, isVerifyOnly]);
 
@@ -118,7 +155,7 @@ export default function Setup2FAPage() {
 
       if (data) {
         if (isVerifyOnly) {
-          // Verification-only flow - redirect to dashboard
+          // Verification-only flow: signing in, so go on to the user's church
           await authClient.getSession();
           // Signing in to accept an invitation: accept it now and go to that church
           const inviteCode = takePendingInvite();
@@ -130,7 +167,8 @@ export default function Setup2FAPage() {
               toast.error(err instanceof Error ? err.message : "Failed to accept the invitation");
             }
           }
-          router.replace("/dashboard");
+          await continueToChurch();
+          return;
         } else {
           setStep("backup-codes");
         }
@@ -152,8 +190,7 @@ export default function Setup2FAPage() {
     } catch {
       // Carry on - 2FA is enabled, which is all the API checks for
     }
-    // A full page load, as church data and permissions couldn't be loaded until now
-    window.location.href = "/dashboard";
+    await continueToChurch();
   };
 
   const copyBackupCodes = () => {
@@ -186,6 +223,7 @@ export default function Setup2FAPage() {
                 {step === "qr" && "Scan the QR code with your authenticator app"}
                 {(step === "verify" || step === "verify-only") && "Enter the 6-digit code from your app"}
                 {step === "backup-codes" && "Save your backup codes in a secure place"}
+                {step === "choose-church" && "Choose the church to open"}
               </CardDescription>
             </div>
           </div>
@@ -276,6 +314,17 @@ export default function Setup2FAPage() {
                 )}
               </Button>
             </form>
+          )}
+
+          {step === "choose-church" && (
+            <ChurchSelector
+              churches={churches}
+              onSelect={(selected) => {
+                // The picker passes back its own copy, without hasAccess
+                const church = churches.find((c) => c.id === selected.id);
+                goToChurch({ subdomain: selected.subdomain, hasAccess: church?.hasAccess });
+              }}
+            />
           )}
 
           {step === "backup-codes" && (

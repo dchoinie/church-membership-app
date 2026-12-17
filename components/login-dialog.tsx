@@ -17,6 +17,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { authClient } from "@/lib/auth-client";
 import { Loader2 } from "lucide-react";
 import { ChurchSelector } from "@/components/church-selector";
+import { getSignInDestination, goToChurch } from "@/lib/church-navigation";
 import { ChurchIcon } from "@/components/ui/church-loading";
 import { cn } from "@/lib/utils";
 import {
@@ -241,96 +242,25 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
       // Login always happens from root domain, so we always need to fetch the subdomain
       setLoadingPhase("gathering-church-info");
       try {
-        const churchResponse = await fetch("/api/user/church-subdomain", {
-          credentials: "include",
-          method: "GET",
-          headers: {
-            "Content-Type": "application/json",
-          },
-        });
-        
-        if (churchResponse.ok) {
-          const responseData = await churchResponse.json();
-          const { subdomain, hasAccess, multipleChurches, churches, requires2FASetup } = responseData;
-          
-          // If user has multiple churches, show selector instead of auto-redirecting
-          if (multipleChurches && churches && churches.length > 1) {
-            setAvailableChurches(churches);
-            setRequires2FASetupForRedirect(requires2FASetup ?? false);
-            setShowChurchSelector(true);
-            setIsSubmitting(false);
-            return;
-          }
-          
-          // New users must complete 2FA setup before accessing dashboard
-          if (requires2FASetup) {
-            const baseUrl = window.location.origin;
-            const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-            const isLvhMe = baseUrl.includes('lvh.me');
-            const port = window.location.port ? `:${window.location.port}` : '';
-            let setup2faUrl: string;
-            if (isLvhMe) {
-              setup2faUrl = `http://${subdomain}.lvh.me${port}/setup-2fa`;
-            } else if (isLocalhost) {
-              setup2faUrl = `http://${subdomain}.localhost${port}/setup-2fa`;
-            } else {
-              const url = new URL(baseUrl);
-              const rootHostname = url.hostname.split('.').slice(-2).join('.');
-              setup2faUrl = `https://${subdomain}.${rootHostname}${url.port ? `:${url.port}` : ''}/setup-2fa`;
-            }
-            onOpenChange(false);
-            window.location.href = setup2faUrl;
-            return;
-          }
-          
-          // Single church - proceed with redirect as before
-          // Check subscription status to determine redirect path
-                    
-          // Build subdomain URL - redirect directly to /dashboard or /setup
-          const baseUrl = window.location.origin;
-          const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-          const isLvhMe = baseUrl.includes('lvh.me');
-          
-          const targetPath = hasAccess ? "/dashboard" : "/setup";
-          let subdomainUrl: string;
-          const port = window.location.port ? `:${window.location.port}` : '';
-          
-          if (isLvhMe) {
-            subdomainUrl = `http://${subdomain}.lvh.me${port}${targetPath}`;
-          } else if (isLocalhost) {
-            subdomainUrl = `http://${subdomain}.localhost${port}${targetPath}`;
-          } else {
-            // Extract root domain (remove any existing subdomain like 'www')
-            const url = new URL(baseUrl);
-            const hostname = url.hostname;
-            const parts = hostname.split('.');
-            // Get root domain (last 2 parts: domain.com)
-            const rootHostname = parts.slice(-2).join('.');
-            subdomainUrl = `https://${subdomain}.${rootHostname}${url.port ? `:${url.port}` : ''}${targetPath}`;
-          }
-          
-          onOpenChange(false);
-          // Redirect directly to /dashboard or /setup on subdomain
-          window.location.href = subdomainUrl;
-          return;
-        } else {
-          const errorData = await churchResponse.json().catch(() => ({ error: "Unknown error" }));
-          const errorMessage = errorData.error || `Failed to fetch church subdomain: ${churchResponse.statusText}`;
-          setError(errorMessage);
-          setLoadingPhase(null);
-          if (typeof window !== "undefined") {
-            sessionStorage.removeItem("gatheringChurchInfo");
-          }
+        const destination = await getSignInDestination();
+
+        // Several churches: let the user pick one
+        if (destination.kind === "choose") {
+          setAvailableChurches(destination.churches);
+          setRequires2FASetupForRedirect(destination.requires2FASetup);
+          setShowChurchSelector(true);
           setIsSubmitting(false);
           return;
         }
+
+        // One church: its 2FA setup, dashboard, or payment setup
+        onOpenChange(false);
+        goToChurch(destination.church);
+        return;
       } catch (err) {
-        const errorMessage = err instanceof Error ? err.message : "Failed to fetch church subdomain. Please try again.";
-        setError(errorMessage);
+        setError(err instanceof Error ? err.message : "Failed to fetch church subdomain. Please try again.");
         setLoadingPhase(null);
-        if (typeof window !== "undefined") {
-          sessionStorage.removeItem("gatheringChurchInfo");
-        }
+        sessionStorage.removeItem("gatheringChurchInfo");
         setIsSubmitting(false);
         return;
       }
@@ -399,60 +329,16 @@ export function LoginDialog({ open, onOpenChange }: LoginDialogProps) {
     setIsSubmitting(true);
     setLoadingPhase("gathering-church-info");
     try {
-      // New users must complete 2FA setup before accessing dashboard
-      if (requires2FASetupForRedirect) {
-        const baseUrl = window.location.origin;
-        const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-        const isLvhMe = baseUrl.includes('lvh.me');
-        const port = window.location.port ? `:${window.location.port}` : '';
-        let setup2faUrl: string;
-        if (isLvhMe) {
-          setup2faUrl = `http://${church.subdomain}.lvh.me${port}/setup-2fa`;
-        } else if (isLocalhost) {
-          setup2faUrl = `http://${church.subdomain}.localhost${port}/setup-2fa`;
-        } else {
-          const url = new URL(baseUrl);
-          const rootHostname = url.hostname.split('.').slice(-2).join('.');
-          setup2faUrl = `https://${church.subdomain}.${rootHostname}${url.port ? `:${url.port}` : ''}/setup-2fa`;
-        }
-        onOpenChange(false);
-        window.location.href = setup2faUrl;
-        return;
-      }
-
-      // Check subscription status to determine redirect path
-      const hasAccess = church.hasAccess;
-      
-      // Build subdomain URL - redirect directly to /dashboard or /setup
-      const baseUrl = window.location.origin;
-      const isLocalhost = baseUrl.includes('localhost') || baseUrl.includes('127.0.0.1');
-      const isLvhMe = baseUrl.includes('lvh.me');
-      
-      const targetPath = hasAccess ? "/dashboard" : "/setup";
-      let subdomainUrl: string;
-      const port = window.location.port ? `:${window.location.port}` : '';
-      
-      if (isLvhMe) {
-        subdomainUrl = `http://${church.subdomain}.lvh.me${port}${targetPath}`;
-      } else if (isLocalhost) {
-        subdomainUrl = `http://${church.subdomain}.localhost${port}${targetPath}`;
-      } else {
-        // Extract root domain (remove any existing subdomain like 'www')
-        const url = new URL(baseUrl);
-        const hostname = url.hostname;
-        const parts = hostname.split('.');
-        // Get root domain (last 2 parts: domain.com)
-        const rootHostname = parts.slice(-2).join('.');
-        subdomainUrl = `https://${church.subdomain}.${rootHostname}${url.port ? `:${url.port}` : ''}${targetPath}`;
-      }
-      
-      // Set sessionStorage flag before closing dialog so landing page can show "Gathering church info"
-      if (typeof window !== "undefined") {
+      // Lets the landing page show "Gathering church info" while the church's site loads
+      if (!requires2FASetupForRedirect) {
         sessionStorage.setItem("gatheringChurchInfo", "true");
       }
       onOpenChange(false);
-      // Redirect directly to /dashboard or /setup on subdomain
-      window.location.href = subdomainUrl;
+      goToChurch({
+        subdomain: church.subdomain,
+        hasAccess: church.hasAccess,
+        requires2FASetup: requires2FASetupForRedirect,
+      });
     } catch (err) {
       const errorMessage = err instanceof Error ? err.message : "Failed to redirect to church. Please try again.";
       setError(errorMessage);

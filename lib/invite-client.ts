@@ -1,6 +1,7 @@
 /** Browser helpers for joining a church from an invitation */
 
 import { apiFetch } from "@/lib/api-client";
+import { goToChurch } from "@/lib/church-navigation";
 
 const PENDING_INVITE_KEY = "pendingInviteCode";
 
@@ -40,22 +41,7 @@ export async function acceptInviteAsCurrentUser(inviteCode: string): Promise<Joi
   return data;
 }
 
-/** Address of a page on a church's own site, whichever site the user is on now */
-function getChurchUrl(subdomain: string, path: string): string {
-  const { protocol, hostname, port } = window.location;
-  const rootHostname =
-    hostname === "localhost" || hostname === "127.0.0.1" || hostname.endsWith(".localhost")
-      ? "localhost"
-      : hostname.split(".").slice(-2).join(".");
-  return `${protocol}//${subdomain}.${rootHostname}${port ? `:${port}` : ""}${path}`;
-}
-
 /** Go to the church the user just joined: 2FA setup if they need it, otherwise the dashboard */
 export function goToJoinedChurch(church: JoinedChurch): void {
-  const path = church.requires2FASetup
-    ? "/setup-2fa"
-    : church.hasAccess
-      ? "/dashboard"
-      : "/setup";
-  window.location.href = getChurchUrl(church.subdomain, path);
+  goToChurch(church);
 }
