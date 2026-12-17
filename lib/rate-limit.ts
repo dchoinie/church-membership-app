@@ -55,8 +55,21 @@ setInterval(() => {
 // Upstash limiters, created the first time each is used
 const upstashLimiters = new Map<string, Ratelimit>();
 
+// Logged once per server instance, so a missing variable is visible without flooding the logs
+let warnedMissingUpstash = false;
+
 function getUpstashLimiter(config: RateLimitConfig): Ratelimit | null {
-  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) return null;
+  if (!process.env.UPSTASH_REDIS_REST_URL || !process.env.UPSTASH_REDIS_REST_TOKEN) {
+    // Live site only: preview deployments may not have the Upstash variables
+    if (process.env.VERCEL_ENV === "production" && !warnedMissingUpstash) {
+      warnedMissingUpstash = true;
+      console.error(
+        "[Rate Limit] UPSTASH_REDIS_REST_URL or UPSTASH_REDIS_REST_TOKEN is not set. " +
+          "Falling back to per-server memory, which barely limits anything on Vercel."
+      );
+    }
+    return null;
+  }
 
   let limiter = upstashLimiters.get(config.type);
   if (!limiter) {
