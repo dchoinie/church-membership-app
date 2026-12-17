@@ -157,7 +157,7 @@ export default function ReportsPage() {
   const [success, setSuccess] = useState<string | null>(null);
   
   // Giving statements state
-  const [year, setYear] = useState(new Date().getFullYear() - 1);
+  const [year, setYear] = useState(new Date().getFullYear());
   const [isGenerating, setIsGenerating] = useState(false);
   const [sendingStatementId, setSendingStatementId] = useState<string | null>(null);
   const [filter, setFilter] = useState<"all" | "sent" | "unsent" | "undelivered">("all");
@@ -168,6 +168,9 @@ export default function ReportsPage() {
   const [showDeleteDialog, setShowDeleteDialog] = useState(false);
   const [statementToDelete, setStatementToDelete] = useState<{ id: string; householdName: string } | null>(null);
   const [selectedHouseholdForGeneration, setSelectedHouseholdForGeneration] = useState<string>("");
+  // A previewed statement, shown in a dialog (a new tab opened after the PDF is made would be
+  // blocked as a popup)
+  const [statementPreview, setStatementPreview] = useState<{ url: string; householdName: string } | null>(null);
 
   const givingForm = useForm<GivingReportFormData>({
     defaultValues: {
@@ -256,11 +259,11 @@ export default function ReportsPage() {
       const contentType = response.headers.get("content-type");
       
       if (contentType?.includes("application/pdf")) {
-        // Preview PDF response
+        // Preview of one household's statement
         const blob = await response.blob();
-        const url = URL.createObjectURL(blob);
-        window.open(url, "_blank");
-        toast.success("Preview generated");
+        const householdName =
+          households.find((h) => h.id === householdId)?.name || "Household";
+        setStatementPreview({ url: URL.createObjectURL(blob), householdName });
         setIsGenerating(false);
         return;
       }
@@ -278,8 +281,25 @@ export default function ReportsPage() {
       }
 
       if (previewOnly) {
-        // Preview returns PDF for single household; for multiple we'd get JSON
-        toast.success("Preview generated");
+        // A PDF comes back only when there's a statement to show; otherwise say why there isn't
+        const skipped: number = data.errors?.length ?? 0;
+        if (householdId) {
+          const householdName =
+            households.find((h) => h.id === householdId)?.name || "this household";
+          const reason: string = data.errors?.[0]?.error ?? "";
+          toast.warning(
+            reason.startsWith("No giving")
+              ? `No giving found for ${householdName} in ${year}, so there's no statement to preview.`
+              : `Couldn't preview the statement for ${householdName}${reason ? `: ${reason}` : "."}`
+          );
+        } else if (data.generated > 0) {
+          toast.success(
+            `${data.generated} statement(s) ready to generate for ${year}` +
+              (skipped > 0 ? `. ${skipped} household(s) have no giving that year and will be skipped.` : ".")
+          );
+        } else {
+          toast.warning(`No households have giving in ${year}, so there are no statements to generate.`);
+        }
       } else {
         if (data.generated > 0) {
           toast.success(`Generated ${data.generated} statement(s)`);
@@ -1722,6 +1742,51 @@ export default function ReportsPage() {
               ) : (
                 "Delete"
               )}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* Statement preview */}
+      <Dialog
+        open={statementPreview !== null}
+        onOpenChange={(open) => {
+          if (!open && statementPreview) {
+            URL.revokeObjectURL(statementPreview.url);
+            setStatementPreview(null);
+          }
+        }}
+      >
+        <DialogContent className="flex h-[90vh] flex-col gap-4 sm:max-w-4xl">
+          <DialogHeader>
+            <DialogTitle>Statement preview: {statementPreview?.householdName}</DialogTitle>
+            <DialogDescription>
+              {year} giving statement. This preview isn&apos;t saved or sent.
+            </DialogDescription>
+          </DialogHeader>
+          {statementPreview && (
+            <iframe
+              src={statementPreview.url}
+              title={`Giving statement preview for ${statementPreview.householdName}`}
+              className="min-h-0 w-full flex-1 rounded-md border bg-muted"
+            />
+          )}
+          <DialogFooter className="flex-col gap-2 sm:flex-row">
+            {/* Phones often show only the first page in the frame; these open the whole PDF */}
+            <Button variant="outline" asChild className="w-full sm:w-auto">
+              <a href={statementPreview?.url} target="_blank" rel="noopener noreferrer">
+                <Eye className="mr-2 h-4 w-4" />
+                Open in new tab
+              </a>
+            </Button>
+            <Button asChild className="w-full sm:w-auto">
+              <a
+                href={statementPreview?.url}
+                download={`giving-statement-${year}-preview-${statementPreview?.householdName ?? "household"}.pdf`}
+              >
+                <Download className="mr-2 h-4 w-4" />
+                Download
+              </a>
             </Button>
           </DialogFooter>
         </DialogContent>
