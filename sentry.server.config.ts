@@ -11,7 +11,6 @@ Sentry.init({
   environment: SENTRY_ENVIRONMENT,
   tracesSampleRate: TRACES_SAMPLE_RATE,
   dataCollection: DATA_COLLECTION,
-  enableLogs: true,
 
   integrations: [
     // The API routes report problems with console.warn/console.error (failed webhooks, email

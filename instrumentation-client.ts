@@ -11,7 +11,6 @@ Sentry.init({
   environment: SENTRY_ENVIRONMENT,
   tracesSampleRate: TRACES_SAMPLE_RATE,
   dataCollection: DATA_COLLECTION,
-  enableLogs: true,
 
   integrations: [
     // Replay masks all text and form inputs and hides images by default, so member data
