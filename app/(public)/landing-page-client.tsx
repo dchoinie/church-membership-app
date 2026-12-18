@@ -631,8 +631,21 @@ export default function LandingPageClient() {
       <section id="security" className="py-20 sm:py-32">
         <div className="container mx-auto px-4 sm:px-6 lg:px-8">
           <div className="grid lg:grid-cols-2 gap-12 items-center">
-            <div className="relative rounded-lg flex items-center justify-center order-2 lg:order-1 overflow-hidden aspect-video">
-              <Image src="/security.png" alt="Security" width={1000} height={700} className="rounded-lg object-cover w-full h-full object-[center_40%]" />
+            <div className="relative order-2 lg:order-1 pb-16 sm:pb-20 pr-4 sm:pr-0">
+              <Image
+                src="/security_access.png"
+                alt="Manage User Access page with Admin and Viewer roles for each church user"
+                width={1264}
+                height={836}
+                className="w-full h-auto rounded-xl border border-border shadow-xl"
+              />
+              <Image
+                src="/security_2fa.png"
+                alt="Two-factor authentication prompt asking for a 6-digit code"
+                width={896}
+                height={480}
+                className="absolute bottom-0 right-0 sm:-right-6 w-[60%] sm:w-[52%] h-auto rounded-xl border border-border shadow-2xl"
+              />
             </div>
             <div className="order-1 lg:order-2">
               <h2 className="text-3xl sm:text-4xl font-bold mb-4">
